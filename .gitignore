@@ -13,3 +13,8 @@ coverage/
 # Package manager backup files
 package.json.backup
 package-lock.json.backup
+
+# Private Firebase credentials
+.secrets/
+serviceAccountKey.json
+*firebase-adminsdk*.json

@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "start": "vite preview --host 0.0.0.0 --port ${PORT:-3000}",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "start:api": "node server/index.js",
+    "start:api:local": "node --env-file=.secrets/firebase.env server/index.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -21,6 +23,7 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
