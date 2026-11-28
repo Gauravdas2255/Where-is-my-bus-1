@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Services | Where Is My Bus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <nav class="nav container" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="Where Is My Bus home">
+                <span class="brand-mark"><img src="images/logo.png.png" alt=""></span>
+                <span class="brand-name">Where Is My Bus</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+                <span></span><span></span><span></span>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a href="index.html">Home</a></li>
+                <li><a class="active" href="services.html">Services</a></li>
+                <li><a href="signup.html">Signup</a></li>
+                <li><a href="login.html">Login</a></li>
+                <li><a href="about.html">About</a></li>
+                <li><button class="nav-setting-button" id="language-toggle" type="button" aria-label="Switch language to Hindi" aria-pressed="false"><span class="language-toggle-label">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</span></button></li>
+                <li><button class="nav-setting-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span class="theme-toggle-icon" aria-hidden="true">&#9789;</span><span class="theme-toggle-label">Dark</span></button></li>
+            </ul>
+        </nav>
+    </header>
+    <main>
+        <section class="services" id="services">
+                <div class="container">
+                    <div class="section-heading">
+                        <span class="eyebrow">OUR SERVICES</span>
+                        <h1>Smart Transportation Solutions for Everyone</h1>
+                        <p class="services-intro">At Where Is My Bus, we aim to make bus transportation easier and more convenient by bringing passengers, drivers and bus operators onto one digital platform.</p>
+                        <p class="services-intro">Our services are designed to improve travel information, simplify bus management and make journeys more organized.</p>
+                    </div>
+                    <div class="service-detail-grid">
+                        <article class="service-detail-card service-detail-featured">
+                            <div class="service-card-topline"><span class="service-number">01</span><span class="service-status">CONNECTED DATA REQUIRED</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">⌖</div>
+                            <h3>Live Bus Tracking</h3>
+                            <p class="service-card-summary">When connected location data is available, make a bus’s position easier to follow.</p>
+                            <ul>
+                                <li>See the latest location update provided by the connected service.</li>
+                                <li>Follow the bus on a map when map and location data are available.</li>
+                                <li>Check the timestamp of the most recent update.</li>
+                                <li>Understand the reported position at a glance.</li>
+                            </ul>
+                            <p class="service-card-note">Live tracking requires a connected GPS feed; the current prototype uses sample data.</p>
+                        </article>
+                        <article class="service-detail-card">
+                            <div class="service-card-topline"><span class="service-number">02</span><span class="service-status">SAMPLE ROUTES IN PROTOTYPE</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">↗</div>
+                            <h3>Bus Route Information</h3>
+                            <p class="service-card-summary">Review useful route details before setting out.</p>
+                            <ul>
+                                <li>Explore routes available in the service.</li>
+                                <li>See important stops along a route.</li>
+                                <li>Check a route’s starting point and destination.</li>
+                                <li>Understand the journey in one place.</li>
+                            </ul>
+                        </article>
+                        <article class="service-detail-card">
+                            <div class="service-card-topline"><span class="service-number">03</span><span class="service-status">SAMPLE ESTIMATES</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">◷</div>
+                            <h3>Estimated Arrival Time</h3>
+                            <p class="service-card-summary">Use scheduled and available location data to plan around an estimated arrival.</p>
+                            <ul>
+                                <li>Check an estimated arrival when source data is available.</li>
+                                <li>Get an indication of how long you may need to wait.</li>
+                                <li>Review available trip-status information.</li>
+                                <li>Make more informed travel decisions.</li>
+                            </ul>
+                            <p class="service-card-note">Arrival estimates depend on location data, traffic and connectivity. Current prototype values are samples.</p>
+                        </article>
+                        <article class="service-detail-card">
+                            <div class="service-card-topline"><span class="service-number">04</span><span class="service-status">PASSENGER TOOLS</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">♙</div>
+                            <h3>Passenger Services</h3>
+                            <p class="service-card-summary">A simple, user-friendly way to find and understand bus information.</p>
+                            <ul>
+                                <li>Search for available buses.</li>
+                                <li>Find routes and stops.</li>
+                                <li>Review available bus-location updates.</li>
+                                <li>View trip information on the website.</li>
+                            </ul>
+                        </article>
+                        <article class="service-detail-card">
+                            <div class="service-card-topline"><span class="service-number">05</span><span class="service-status">DRIVER WORKSPACE</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">♟</div>
+                            <h3>Driver Services</h3>
+                            <p class="service-card-summary">A digital workspace to help drivers share trip information and update trip status.</p>
+                            <ul>
+                                <li>Sign in through the current prototype account flow.</li>
+                                <li>View assigned bus and trip details.</li>
+                                <li>Start and end trips.</li>
+                                <li>Share GPS location with permission and a connected tracking service.</li>
+                                <li>Update trip status during a journey.</li>
+                            </ul>
+                            <p class="service-card-note">Current driver sign-in uses local browser storage; production-grade authentication requires a verified backend.</p>
+                        </article>
+                        <article class="service-detail-card">
+                            <div class="service-card-topline"><span class="service-number">06</span><span class="service-status">OPERATOR WORKSPACE</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">▦</div>
+                            <h3>Bus Operator Services</h3>
+                            <p class="service-card-summary">Digital tools to help operators organize buses, routes and service activity.</p>
+                            <ul>
+                                <li>Register buses and drivers.</li>
+                                <li>Add and manage routes.</li>
+                                <li>Organize trip schedules.</li>
+                                <li>Monitor active trips when connected trip data is available.</li>
+                                <li>Review trip history and details where available.</li>
+                            </ul>
+                            <p class="service-card-note">Prototype operator records are stored in this browser and are not shared across devices.</p>
+                        </article>
+                        <article class="service-detail-card service-detail-notifications">
+                            <div class="service-card-topline"><span class="service-number">07</span><span class="service-status">PLANNED</span></div>
+                            <div class="service-detail-icon" aria-hidden="true">◉</div>
+                            <h3>Smart Notifications</h3>
+                            <p class="service-card-summary">Useful updates can help passengers stay informed throughout a journey.</p>
+                            <ul>
+                                <li>Bus trip-status updates.</li>
+                                <li>Important journey information.</li>
+                                <li>Arrival updates when available.</li>
+                                <li>Service-related notifications.</li>
+                            </ul>
+                            <p class="service-card-note">Notification delivery is planned and is not available in the current prototype.</p>
+                        </article>
+                    </div>
+                    <aside class="services-commitment">
+                        <span class="services-commitment-mark" aria-hidden="true">✦</span>
+                        <div>
+                            <span class="eyebrow">OUR COMMITMENT</span>
+                            <p>We are working to make public transportation information more accessible, transparent and convenient.</p>
+                            <p>Our goal is to make it easier for passengers to find buses, understand routes and plan their journeys.</p>
+                            <strong>Where Is My Bus – Making Every Bus Journey Easier.</strong>
+                        </div>
+                    </aside>
+                </div>
+            </section>
+    </main>
+    <footer>
+        <div class="container footer-inner">
+            <p>&copy; MD Kamran &amp; Gaurav Das</p>
+            <p>Your Bus, Your Journey, Better Information.</p>
+        </div>
+    </footer>
+</body>
+</html>

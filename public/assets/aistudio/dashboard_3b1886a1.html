@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | Where Is My Bus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <nav class="nav container" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="Where Is My Bus home">
+                <span class="brand-mark"><img src="images/logo.png.png" alt=""></span>
+                <span class="brand-name">Where Is My Bus</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+                <span></span><span></span><span></span>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a href="index.html">Home</a></li>
+                <li><a href="services.html">Services</a></li>
+                <li><a href="signup.html">Signup</a></li>
+                <li><a href="login.html">Login</a></li>
+                <li><a href="about.html">About</a></li>
+                <li><button class="nav-setting-button" id="language-toggle" type="button" aria-label="Switch language to Hindi" aria-pressed="false"><span class="language-toggle-label">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</span></button></li>
+                <li><button class="nav-setting-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span class="theme-toggle-icon" aria-hidden="true">&#9789;</span><span class="theme-toggle-label">Dark</span></button></li>
+            </ul>
+        </nav>
+    </header>
+    <main>
+        <section class="role-landing" id="role-screen" hidden>
+            <div class="role-container">
+                <div class="role-heading">
+                    <span class="eyebrow">Finish account setup</span>
+                    <h1>Choose your workspace</h1>
+                    <p>Select the purpose for this account to continue.</p>
+                </div>
+
+                <div class="role-grid">
+                    <button class="role-card" type="button" data-role="Passenger">
+                        <span class="role-icon passenger-icon" aria-hidden="true">♙</span>
+                        <span class="role-name">Passenger</span>
+                        <span class="role-description">Search and track buses</span>
+                        <span class="role-arrow" aria-hidden="true">→</span>
+                    </button>
+
+                    <button class="role-card" type="button" data-role="Operator">
+                        <span class="role-icon operator-icon" aria-hidden="true">▦</span>
+                        <span class="role-name">Operator</span>
+                        <span class="role-description">Manage buses and routes</span>
+                        <span class="role-arrow" aria-hidden="true">→</span>
+                    </button>
+
+                    <button class="role-card" type="button" data-role="Driver">
+                        <span class="role-icon driver-icon" aria-hidden="true">♟</span>
+                        <span class="role-name">Driver</span>
+                        <span class="role-description">Update trip and location</span>
+                        <span class="role-arrow" aria-hidden="true">→</span>
+                    </button>
+
+                    <button class="role-card" type="button" data-role="Admin">
+                        <span class="role-icon admin-icon" aria-hidden="true">⚙</span>
+                        <span class="role-name">Admin</span>
+                        <span class="role-description">Control the entire system</span>
+                        <span class="role-arrow" aria-hidden="true">→</span>
+                    </button>
+                </div>
+                <div class="role-notice" role="status" aria-live="polite"></div>
+            </div>
+        </section>
+        <section class="role-dashboard" id="dashboard-screen" hidden>
+            <div class="container dashboard-shell">
+                <header class="dashboard-header">
+                    <div>
+                        <span class="eyebrow">WHERE IS MY BUS / WORKSPACE</span>
+                        <h1 id="dashboard-greeting">Welcome</h1>
+                        <p id="dashboard-description"></p>
+                    </div>
+                    <div class="dashboard-header-actions">
+                        <span class="dashboard-role-badge" id="dashboard-role"></span>
+                        <button class="dashboard-logout" type="button" id="logout-button">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3m9-8h5a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-5"/></svg>
+                            Sign out
+                        </button>
+                    </div>
+                </header>
+
+                <nav class="dashboard-tabs" aria-label="Dashboard sections">
+                    <button class="dashboard-tab active" type="button" data-dashboard-tab="overview">Overview</button>
+                    <button class="dashboard-tab" type="button" data-dashboard-tab="profile">My profile</button>
+                </nav>
+
+                <div class="dashboard-view" id="overview-view">
+                    <section class="role-view" id="passenger-view" hidden>
+                        <div class="passenger-dashboard">
+                            <section class="dashboard-panel passenger-search-panel">
+                                <div class="passenger-search-heading">
+                                    <div>
+                                        <span class="eyebrow">PLAN YOUR JOURNEY</span>
+                                        <h2>Where would you like to go?</h2>
+                                        <p>Compare available buses, departure times and estimated journey durations.</p>
+                                    </div>
+                                    <span class="journey-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M6 17l5-6 4 3 6-7"/><circle cx="6" cy="17" r="1"/><circle cx="21" cy="7" r="1"/></svg>
+                                    </span>
+                                </div>
+                                <form class="journey-search-form" id="passenger-search-form">
+                                    <label class="dashboard-field">
+                                        <span>From</span>
+                                        <span class="journey-input-wrap">
+                                            <span class="journey-point from-point" aria-hidden="true"></span>
+                                            <input id="journey-from" name="from" type="text" list="passenger-stop-list" placeholder="Choose starting point" autocomplete="off" required>
+                                        </span>
+                                    </label>
+                                    <button class="swap-route-button" id="swap-route-button" type="button" aria-label="Swap starting point and destination">⇄</button>
+                                    <label class="dashboard-field">
+                                        <span>To</span>
+                                        <span class="journey-input-wrap">
+                                            <span class="journey-point to-point" aria-hidden="true"></span>
+                                            <input id="journey-to" name="to" type="text" list="passenger-stop-list" placeholder="Choose destination" autocomplete="off" required>
+                                        </span>
+                                    </label>
+                                    <datalist id="passenger-stop-list"></datalist>
+                                    <button class="find-bus-button" type="submit">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+                                        <span>Find Bus</span>
+                                        <span aria-hidden="true">→</span>
+                                    </button>
+                                </form>
+                                <p class="journey-search-message" id="journey-search-message" role="status" aria-live="polite"></p>
+                            </section>
+
+                            <section class="passenger-results" id="passenger-results" aria-live="polite" hidden>
+                                <div class="results-heading">
+                                    <div>
+                                        <span class="eyebrow">AVAILABLE SERVICES</span>
+                                        <h2 id="journey-results-title">Buses for your route</h2>
+                                    </div>
+                                    <span class="results-count" id="journey-results-count"></span>
+                                </div>
+                                <div class="journey-results-list" id="journey-results-list"></div>
+                                <p class="sample-data-note">Departure times and routes are sample data for this prototype; live vehicle location requires a connected transit feed.</p>
+                            </section>
+
+                            <aside class="passenger-tip">
+                                <span class="passenger-tip-icon" aria-hidden="true">i</span>
+                                <p>Choose any stop from the suggestions. You can swap From and To to check the reverse direction.</p>
+                            </aside>
+                        </div>
+                    </section>
+
+                    <section class="role-view" id="driver-view" hidden>
+                        <div class="driver-layout">
+                            <article class="dashboard-panel driver-trip-panel">
+                                <div class="panel-heading">
+                                    <div>
+                                        <span class="eyebrow">DRIVER CONSOLE</span>
+                                        <h2>Trip control</h2>
+                                    </div>
+                                    <span class="trip-pill" id="trip-state-pill">Ready</span>
+                                </div>
+                                <label class="dashboard-field">
+                                    <span>Select your bus</span>
+                                    <select id="driver-bus-select" required>
+                                        <option value="">Choose a bus</option>
+                                        <option value="BR01AB1234">BR 01 AB 1234 · City Connector</option>
+                                        <option value="BR02CD5678">BR 02 CD 5678 · Airport Express</option>
+                                        <option value="BR03EF9012">BR 03 EF 9012 · Central Line</option>
+                                    </select>
+                                </label>
+                                <div class="selected-bus-card" id="selected-bus-card">
+                                    <span class="selected-bus-icon" aria-hidden="true">▰</span>
+                                    <div>
+                                        <span>Selected vehicle</span>
+                                        <strong id="selected-bus-number">No bus selected</strong>
+                                    </div>
+                                </div>
+                                <div class="trip-actions">
+                                    <button class="trip-button start-trip-button" type="button" id="start-trip-button" disabled>
+                                        <span aria-hidden="true">▶</span> Start trip
+                                    </button>
+                                    <button class="trip-button end-trip-button" type="button" id="end-trip-button" disabled>
+                                        <span aria-hidden="true">■</span> End trip
+                                    </button>
+                                </div>
+                                <div class="trip-status-message" id="trip-status-message" role="status" aria-live="polite">Select a bus to prepare your trip.</div>
+                                <div class="active-trip-time" id="active-trip-time" hidden>
+                                    <span>Trip duration</span>
+                                    <strong id="trip-elapsed">00:00:00</strong>
+                                </div>
+                            </article>
+
+                            <aside class="dashboard-panel driver-side-panel">
+                                <div class="driver-side-icon" aria-hidden="true">⌖</div>
+                                <h3>Ready when you are</h3>
+                                <p>Choose your assigned bus before starting. End the trip when you reach your destination.</p>
+                                <button class="gps-toggle-button" type="button" id="gps-toggle-button" aria-pressed="false">Turn on GPS</button>
+                                <p class="gps-status-message" id="gps-status-message" role="status" aria-live="polite">GPS is off.</p>
+                                <div class="trip-demo-note">GPS location can be checked on this device. Sharing it live requires a connected tracking service.</div>
+                            </aside>
+                        </div>
+                    </section>
+
+                    <section class="role-view" id="operator-view" hidden>
+                        <div class="operator-dashboard">
+                            <section class="dashboard-panel operator-company-panel">
+                                <div>
+                                    <span class="eyebrow">OPERATOR SETUP</span>
+                                    <h2 id="operator-company-title">Register your bus company</h2>
+                                    <p class="panel-description">Add your company name to organize its buses, drivers and schedules.</p>
+                                </div>
+                                <div class="operator-company-form-area">
+                                    <form class="operator-inline-form" id="operator-company-form">
+                                        <label class="dashboard-field">
+                                            <span>Bus company name</span>
+                                            <input type="text" id="operator-company-name" name="companyName" placeholder="e.g. City Transit" maxlength="80" required>
+                                        </label>
+                                        <button class="operator-primary-button" type="submit">Save company</button>
+                                    </form>
+                                    <p class="operator-inline-message" id="operator-company-message" role="status" aria-live="polite"></p>
+                                </div>
+                            </section>
+
+                            <div class="operator-stats">
+                                <article class="operator-stat-card"><span>Registered buses</span><strong id="operator-bus-count">0</strong></article>
+                                <article class="operator-stat-card"><span>Drivers</span><strong id="operator-driver-count">0</strong></article>
+                                <article class="operator-stat-card"><span>Schedules</span><strong id="operator-schedule-count">0</strong></article>
+                            </div>
+
+                            <div class="operator-management-grid">
+                                <section class="dashboard-panel operator-management-card">
+                                    <div class="operator-section-heading">
+                                        <div><span class="eyebrow">FLEET</span><h2>Register buses</h2></div>
+                                        <button class="active-bus-filter" type="button" id="active-bus-filter" aria-pressed="false">Active Bus</button>
+                                    </div>
+                                    <form class="operator-form" id="operator-bus-form">
+                                        <label class="dashboard-field">
+                                            <span>Bus registration number</span>
+                                            <input type="text" id="operator-bus-number" name="busNumber" placeholder="e.g. BR01AB1234" maxlength="20" required>
+                                        </label>
+                                        <label class="dashboard-field">
+                                            <span>Route / service name</span>
+                                            <input type="text" id="operator-bus-route" name="route" placeholder="e.g. City Connector" maxlength="80" required>
+                                        </label>
+                                        <label class="dashboard-field">
+                                            <span>Seat capacity</span>
+                                            <input type="number" id="operator-bus-capacity" name="capacity" min="1" max="100" value="40" required>
+                                        </label>
+                                        <button class="operator-primary-button" type="submit">Add bus</button>
+                                    </form>
+                                    <p class="operator-inline-message" id="operator-bus-message" role="status" aria-live="polite"></p>
+                                    <div class="operator-list" id="operator-fleet-list"></div>
+                                </section>
+
+                                <section class="dashboard-panel operator-management-card">
+                                    <div class="operator-section-heading">
+                                        <div><span class="eyebrow">TEAM</span><h2>Add drivers</h2></div>
+                                    </div>
+                                    <form class="operator-form" id="operator-driver-form">
+                                        <label class="dashboard-field">
+                                            <span>Driver full name</span>
+                                            <input type="text" id="operator-driver-name" name="driverName" maxlength="80" required>
+                                        </label>
+                                        <label class="dashboard-field">
+                                            <span>Driver phone number</span>
+                                            <input type="tel" id="operator-driver-phone" name="driverPhone" placeholder="+91 98765 43210" required>
+                                        </label>
+                                        <label class="dashboard-field">
+                                            <span>License number</span>
+                                            <input type="text" id="operator-driver-license" name="license" maxlength="30" required>
+                                        </label>
+                                        <button class="operator-primary-button" type="submit">Add driver</button>
+                                    </form>
+                                    <p class="operator-inline-message" id="operator-driver-message" role="status" aria-live="polite"></p>
+                                    <div class="operator-list" id="operator-drivers-list"></div>
+                                </section>
+                            </div>
+
+                            <section class="dashboard-panel operator-management-card operator-schedule-panel">
+                                <div class="operator-section-heading">
+                                    <div><span class="eyebrow">SERVICE PLANNING</span><h2>Manage schedules</h2></div>
+                                </div>
+                                <form class="operator-schedule-form" id="operator-schedule-form">
+                                    <label class="dashboard-field">
+                                        <span>Bus</span>
+                                        <select id="operator-schedule-bus" name="busNumber" required>
+                                            <option value="">Register a bus first</option>
+                                        </select>
+                                    </label>
+                                    <label class="dashboard-field">
+                                        <span>From</span>
+                                        <input type="text" id="operator-schedule-from" name="from" maxlength="80" required>
+                                    </label>
+                                    <label class="dashboard-field">
+                                        <span>To</span>
+                                        <input type="text" id="operator-schedule-to" name="to" maxlength="80" required>
+                                    </label>
+                                    <label class="dashboard-field">
+                                        <span>Departure</span>
+                                        <input type="time" id="operator-schedule-time" name="departure" required>
+                                    </label>
+                                    <label class="dashboard-field">
+                                        <span>Repeat every (min)</span>
+                                        <input type="number" id="operator-schedule-frequency" name="frequency" min="5" max="1440" value="30" required>
+                                    </label>
+                                    <label class="dashboard-field">
+                                        <span>Assign driver</span>
+                                        <select id="operator-schedule-driver" name="driverPhone">
+                                            <option value="">No driver assigned</option>
+                                        </select>
+                                    </label>
+                                    <button class="operator-primary-button" type="submit">Add schedule</button>
+                                </form>
+                                <p class="operator-inline-message" id="operator-schedule-message" role="status" aria-live="polite"></p>
+                                <div class="operator-list schedule-list" id="operator-schedules-list"></div>
+                            </section>
+                            <p class="operator-storage-note">Company, fleet, driver and schedule records are saved in this browser prototype. They are not shared across devices.</p>
+                        </div>
+                    </section>
+
+                    <section class="role-view" id="admin-view" hidden>
+                        <div class="admin-overview-grid">
+                            <article class="dashboard-panel admin-summary">
+                                <span class="eyebrow">ADMIN OVERVIEW</span>
+                                <h2>System workspace</h2>
+                                <p class="panel-description">This prototype stores account and trip data in this browser only.</p>
+                                <div class="admin-stat-row">
+                                    <div><strong id="admin-account-count">1</strong><span>Local account</span></div>
+                                    <div><strong id="admin-trip-count">0</strong><span>Completed trips</span></div>
+                                </div>
+                            </article>
+                            <article class="dashboard-panel admin-account-card">
+                                <span class="eyebrow">SIGNED-IN ACCOUNT</span>
+                                <h3 id="admin-account-name">Account</h3>
+                                <p id="admin-account-email"></p>
+                                <span class="admin-security-note">Administrative actions require a secure server and verified admin permissions in production.</span>
+                            </article>
+                        </div>
+                    </section>
+                </div>
+
+                <section class="dashboard-view profile-view" id="profile-view" hidden>
+                    <article class="dashboard-panel profile-card">
+                        <div class="profile-avatar" id="profile-avatar">U</div>
+                        <div class="profile-main">
+                            <span class="eyebrow">ACCOUNT PROFILE</span>
+                            <h2 id="profile-name">User</h2>
+                            <p id="profile-role"></p>
+                            <div class="profile-details">
+                                <div><span>Email address</span><strong id="profile-email"></strong></div>
+                                <div><span>Phone number</span><strong id="profile-phone"></strong></div>
+                            </div>
+                        </div>
+                    </article>
+                </section>
+            </div>
+        </section>
+    </main>
+    <footer>
+        <div class="container footer-inner">
+            <p>&copy; MD Kamran &amp; Gaurav Das</p>
+            <p>Your Bus, Your Journey, Better Information.</p>
+        </div>
+    </footer>
+</body>
+</html>

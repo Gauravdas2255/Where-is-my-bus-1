@@ -1,0 +1,15 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Generated documentation cache
+.gmp_cache/
+
+# Package manager backup files
+package.json.backup
+package-lock.json.backup

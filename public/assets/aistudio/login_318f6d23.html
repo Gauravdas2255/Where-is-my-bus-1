@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | Where Is My Bus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <nav class="nav container" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="Where Is My Bus home">
+                <span class="brand-mark"><img src="images/logo.png.png" alt=""></span>
+                <span class="brand-name">Where Is My Bus</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+                <span></span><span></span><span></span>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a href="index.html">Home</a></li>
+                <li><a href="services.html">Services</a></li>
+                <li><a href="signup.html">Signup</a></li>
+                <li><a class="active" href="login.html">Login</a></li>
+                <li><a href="about.html">About</a></li>
+                <li><button class="nav-setting-button" id="language-toggle" type="button" aria-label="Switch language to Hindi" aria-pressed="false"><span class="language-toggle-label">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</span></button></li>
+                <li><button class="nav-setting-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span class="theme-toggle-icon" aria-hidden="true">&#9789;</span><span class="theme-toggle-label">Dark</span></button></li>
+            </ul>
+        </nav>
+    </header>
+    <main>
+        <section class="auth-landing">
+            <div class="auth-container">
+<div class="auth-brand-panel">
+                    <span class="auth-logo-bg"></span>
+                    <img src="images/logo.png.png" alt="Where Is My Bus logo" class="auth-logo">
+                    <h2>Where Is My Bus</h2>
+                    <p>Travel with confidence. Track every journey in real time.</p>
+                </div>
+                <div class="auth-form-panel">
+<form class="auth-form" id="login-form">
+                        <h1>Welcome back</h1>
+                        <p class="auth-subtitle">Login to continue to your dashboard.</p>
+                        <label>
+                            <span>Email or phone number</span>
+                            <span class="auth-input-wrap">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10.5c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                                <input type="text" name="identifier" placeholder="name@example.com or phone" autocomplete="username" required>
+                            </span>
+                        </label>
+                        <label>
+                            <span>Password</span>
+                            <span class="auth-input-wrap">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg>
+                                <input type="password" name="password" placeholder="Enter your password" autocomplete="current-password" minlength="6" required>
+                            </span>
+                        </label>
+                        <button class="forgot-link" type="button" id="forgot-password-link">Forgot password?</button>
+                        <button class="auth-submit" type="submit"><span>Login</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                    </form>
+<form class="auth-form" id="reset-form" hidden>
+                        <h1>Reset password</h1>
+                        <p class="auth-subtitle">Enter your account email or phone and choose a new password.</p>
+                        <label>
+                            <span>Email or phone number</span>
+                            <span class="auth-input-wrap">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10.5c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                                <input type="text" name="identifier" placeholder="name@example.com or phone" autocomplete="username" required>
+                            </span>
+                        </label>
+                        <label>
+                            <span>New password</span>
+                            <span class="auth-input-wrap">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg>
+                                <input type="password" name="password" placeholder="Create a new password" autocomplete="new-password" minlength="6" required>
+                            </span>
+                        </label>
+                        <p class="auth-recovery-note">Demo reset only: password changes are stored in this browser. A real app needs verified email or SMS recovery.</p>
+                        <button class="auth-submit" type="submit"><span>Reset password</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                        <button class="forgot-link back-to-login" type="button" id="back-to-login">← Back to login</button>
+                    </form>
+<div class="auth-message" role="alert" aria-live="polite"></div>
+                    <p class="auth-switch-link">Don't have an account? <a href="signup.html">Sign up</a></p>
+                </div>
+            </div>
+        </section>
+    </main>
+    <footer>
+        <div class="container footer-inner">
+            <p>&copy; MD Kamran &amp; Gaurav Das</p>
+            <p>Your Bus, Your Journey, Better Information.</p>
+        </div>
+    </footer>
+</body>
+</html>

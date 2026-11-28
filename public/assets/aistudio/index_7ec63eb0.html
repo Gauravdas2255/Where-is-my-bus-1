@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Where Is My Bus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <div class="intro-splash" id="intro-splash" role="status" aria-label="Where Is My Bus &mdash; Travel with confidence. Track every journey in real time.">
+        <img src="images/logo.png.png" alt="">
+        <p>Travel with confidence. Track every journey in real time.</p>
+    </div>
+    <header class="topbar">
+        <nav class="nav container" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="Where Is My Bus home">
+                <span class="brand-mark"><img src="images/logo.png.png" alt=""></span>
+                <span class="brand-name">Where Is My Bus</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+                <span></span><span></span><span></span>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a class="active" href="index.html">Home</a></li>
+                <li><a href="services.html">Services</a></li>
+                <li><a href="signup.html">Signup</a></li>
+                <li><a href="login.html">Login</a></li>
+                <li><a href="about.html">About</a></li>
+                <li><button class="nav-setting-button" id="language-toggle" type="button" aria-label="Switch language to Hindi" aria-pressed="false"><span class="language-toggle-label">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</span></button></li>
+                <li><button class="nav-setting-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span class="theme-toggle-icon" aria-hidden="true">&#9789;</span><span class="theme-toggle-label">Dark</span></button></li>
+            </ul>
+        </nav>
+    </header>
+    <main>
+        <div id="home-content">
+<section class="hero" id="home">
+                <div class="container hero-grid">
+                    <div class="hero-copy">
+                        <span class="eyebrow">YOUR JOURNEY, IN MOTION</span>
+                        <h1>Where is<br><span>my bus?</span></h1>
+                        <p>Travel with confidence. Track every journey in real time.</p>
+                        <div class="hero-actions">
+                            <a class="btn btn-primary" href="services.html">Explore services <span aria-hidden="true">→</span></a>
+                            <a class="text-link" href="about.html">Learn about us <span aria-hidden="true">→</span></a>
+                        </div>
+                    </div>
+                    <div class="hero-visual hero-route-visual" role="img" aria-label="A city bus following a curving urban route">
+                        <div class="route-glow"></div>
+                        <svg class="zigzag-route" viewBox="0 0 700 470" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="road-asphalt-gradient" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#515b66"></stop>
+                                    <stop offset=".5" stop-color="#424c57"></stop>
+                                    <stop offset="1" stop-color="#37424e"></stop>
+                                </linearGradient>
+                                <linearGradient id="bus-body-gradient" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#fbfdff"></stop>
+                                    <stop offset=".58" stop-color="#e4ebf3"></stop>
+                                    <stop offset="1" stop-color="#c5d1de"></stop>
+                                </linearGradient>
+                                <linearGradient id="bus-glass-gradient" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#b9d8e8"></stop>
+                                    <stop offset=".45" stop-color="#587b96"></stop>
+                                    <stop offset="1" stop-color="#203b56"></stop>
+                                </linearGradient>
+                                <linearGradient id="bus-livery-gradient" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="#254c72"></stop>
+                                    <stop offset="1" stop-color="#102c4b"></stop>
+                                </linearGradient>
+                                <filter id="road-shadow-filter" x="-20%" y="-30%" width="140%" height="160%">
+                                    <feDropShadow dx="0" dy="9" stdDeviation="8" flood-color="#1b2c3e" flood-opacity=".18"></feDropShadow>
+                                </filter>
+                                <filter id="bus-shadow-filter" x="-20%" y="-25%" width="140%" height="160%">
+                                    <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#14283d" flood-opacity=".3"></feDropShadow>
+                                </filter>
+                            </defs>
+                            <g class="road" filter="url(#road-shadow-filter)">
+                                <path class="road-outline" pathLength="1000" d="M 742 28 C 680 50 624 70 568 92 C 527 108 524 127 551 149 C 578 171 605 182 581 201 C 557 219 512 232 475 244 L 405 267 C 364 281 365 299 395 322 C 418 340 441 351 414 367 C 389 383 346 394 310 406 L 168 459"></path>
+                                <path class="road-surface" pathLength="1000" d="M 742 28 C 680 50 624 70 568 92 C 527 108 524 127 551 149 C 578 171 605 182 581 201 C 557 219 512 232 475 244 L 405 267 C 364 281 365 299 395 322 C 418 340 441 351 414 367 C 389 383 346 394 310 406 L 168 459"></path>
+                                <path class="road-texture" pathLength="1000" d="M 742 28 C 680 50 624 70 568 92 C 527 108 524 127 551 149 C 578 171 605 182 581 201 C 557 219 512 232 475 244 L 405 267 C 364 281 365 299 395 322 C 418 340 441 351 414 367 C 389 383 346 394 310 406 L 168 459"></path>
+                                <path class="road-centerline" id="bus-route-path" pathLength="1000" d="M 742 28 C 680 50 624 70 568 92 C 527 108 524 127 551 149 C 578 171 605 182 581 201 C 557 219 512 232 475 244 L 405 267 C 364 281 365 299 395 322 C 418 340 441 351 414 367 C 389 383 346 394 310 406 L 168 459"></path>
+                            </g>
+                            <g class="animated-bus" aria-hidden="true" filter="url(#bus-shadow-filter)">
+                                <g class="bus-art" transform="translate(-63 -31)">
+                                    <ellipse class="bus-ground-shadow" cx="64" cy="56" rx="53" ry="4"></ellipse>
+                                    <path class="bus-body" d="M10 12Q10 7 16 7h78q11 0 17 9l11 15q2 3 2 7v7q0 5-5 5H10q-6 0-6-6V18q0-6 6-6Z"></path>
+                                    <path class="bus-roof" d="M18 9h75q8 0 13 7H17Z"></path>
+                                    <path class="bus-body-highlight" d="M12 12h83q6 0 10 4H12z"></path>
+                                    <path class="bus-window" d="M15 17h17v15H15z"></path>
+                                    <path class="bus-window" d="M35 17h17v15H35z"></path>
+                                    <path class="bus-window" d="M55 17h16v15H55z"></path>
+                                    <path class="bus-window" d="M74 17h13v15H74z"></path>
+                                    <path class="bus-door-frame" d="M91 15h8v31h-8z"></path>
+                                    <path class="bus-door-glass" d="M93 18h4v11h-4z"></path>
+                                    <path class="bus-windshield" d="M103 17h3l10 14v2h-13z"></path>
+                                    <path class="bus-window-glint" d="M17 18h12l-8 10h-4zM57 18h10l-7 9h-3zM104 18h2l7 10h-2z"></path>
+                                    <path class="bus-livery" d="M7 36h113v7H7z"></path>
+                                    <path class="bus-accent" d="M7 34h113v1.5H7z"></path>
+                                    <path class="bus-panel-line" d="M33 37v8M53 37v8M72 37v8M89 36v10M101 35v11"></path>
+                                    <text class="bus-brand" x="39" y="42">WMB</text>
+                                    <rect class="bus-light bus-headlight" x="119" y="35" width="3" height="5" rx="1.5"></rect>
+                                    <rect class="bus-light bus-taillight" x="4" y="36" width="3" height="5" rx="1"></rect>
+                                    <circle class="bus-wheel" cx="27" cy="48" r="7"></circle>
+                                    <circle class="bus-wheel" cx="101" cy="48" r="7"></circle>
+                                    <circle class="bus-hub" cx="27" cy="48" r="3"></circle>
+                                    <circle class="bus-hub" cx="101" cy="48" r="3"></circle>
+                                    <circle class="bus-hub-center" cx="27" cy="48" r="1"></circle>
+                                    <circle class="bus-hub-center" cx="101" cy="48" r="1"></circle>
+                                </g>
+                                <animateMotion dur="24s" repeatCount="indefinite" rotate="auto" begin="2s" calcMode="paced">
+                                    <mpath href="#bus-route-path"></mpath>
+                                </animateMotion>
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+    <footer>
+        <div class="container footer-inner">
+            <p>&copy; MD Kamran &amp; Gaurav Das</p>
+            <p>Your Bus, Your Journey, Better Information.</p>
+        </div>
+    </footer>
+</body>
+</html>

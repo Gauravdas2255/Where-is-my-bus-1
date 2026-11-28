@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About Us | Where Is My Bus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <nav class="nav container" aria-label="Main navigation">
+            <a class="brand" href="index.html" aria-label="Where Is My Bus home">
+                <span class="brand-mark"><img src="images/logo.png.png" alt=""></span>
+                <span class="brand-name">Where Is My Bus</span>
+            </a>
+            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu">
+                <span></span><span></span><span></span>
+            </button>
+            <ul class="nav-links" id="nav-links">
+                <li><a href="index.html">Home</a></li>
+                <li><a href="services.html">Services</a></li>
+                <li><a class="nav-account-link nav-signup-link" href="signup.html">Signup</a></li>
+                <li><a class="nav-account-link nav-login-link" href="login.html">Login</a></li>
+                <li><a class="active" href="about.html">About</a></li>
+                <li><button class="nav-setting-button" id="language-toggle" type="button" aria-label="Switch language to Hindi" aria-pressed="false"><span class="language-toggle-label">हिन्दी</span></button></li>
+                <li><button class="nav-setting-button theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false"><span class="theme-toggle-icon" aria-hidden="true">☾</span><span class="theme-toggle-label">Dark</span></button></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main class="about-page">
+        <section class="about-hero">
+            <div class="container about-hero-grid">
+                <div class="about-hero-copy">
+                    <span class="eyebrow">ABOUT US</span>
+                    <h1>Making Bus Travel Smarter, Easier and More Reliable.</h1>
+                    <p class="about-lead">Where Is My Bus is a transportation technology startup initiative focused on making bus travel easier, smarter and more convenient for everyone.</p>
+                    <p>We are building a simple digital platform that brings passengers, drivers and operators together around route information, bus-location updates and estimated arrivals.</p>
+                    <a class="btn btn-primary" href="services.html">Explore our services <span aria-hidden="true">→</span></a>
+                </div>
+                <div class="about-hero-art" aria-hidden="true">
+                    <span class="about-orbit about-orbit-one"></span>
+                    <span class="about-orbit about-orbit-two"></span>
+                    <span class="about-route-path"></span>
+                    <span class="about-route-stop about-route-stop-one"></span>
+                    <span class="about-route-stop about-route-stop-two"></span>
+                    <span class="about-bus-mark">▰</span>
+                    <div class="about-brand-plaque">
+                        <img src="images/logo.png.png" alt="">
+                        <span>Where Is My Bus</span>
+                        <small>Your Bus, Your Journey</small>
+                    </div>
+                    <span class="about-art-caption">RANCHI · A REAL-LIFE OBSERVATION</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="about-story-section">
+            <div class="container about-story-grid">
+                <div class="about-section-intro">
+                    <span class="eyebrow">OUR STORY</span>
+                    <h2>It began with a familiar question.</h2>
+                    <p class="about-story-summary">An observation in Ranchi became the starting point for a shared effort to improve everyday bus travel.</p>
+                    <div class="about-story-marker">
+                        <span class="about-marker-dot"></span>
+                        <span>Ranchi · A real-life observation</span>
+                    </div>
+                </div>
+                <div class="about-story-copy">
+                    <p>The idea for Where Is My Bus began during a visit to Ranchi. We saw passengers struggling to find a bus’s location, understand its route, or know when it might arrive.</p>
+                    <p>That uncertainty is familiar to many people who rely on buses every day. Rather than stop at discussing the problem, we decided to work together on a digital solution.</p>
+                    <p class="about-story-conclusion">That is how Where Is My Bus began.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="about-principles-section">
+            <div class="container">
+                <div class="about-section-heading">
+                    <span class="eyebrow">WHAT GUIDES US</span>
+                    <h2>Built around a clear purpose.</h2>
+                </div>
+                <div class="about-principles-grid">
+                    <article class="about-principle-card mission-card">
+                        <span class="about-principle-icon" aria-hidden="true">✦</span>
+                        <span class="eyebrow">OUR MISSION</span>
+                        <h3>Make information easier to access.</h3>
+                        <p>Make bus transportation more transparent and convenient with useful information on a simple, accessible digital platform.</p>
+                    </article>
+                    <article class="about-principle-card vision-card">
+                        <span class="about-principle-icon" aria-hidden="true">◎</span>
+                        <span class="eyebrow">OUR VISION</span>
+                        <h3>Connect more cities and journeys.</h3>
+                        <p>Build a reliable bus-information platform that helps passengers across cities access routes, location updates and journey details with ease.</p>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <section class="about-services-section">
+            <div class="container">
+                <div class="about-section-heading">
+                    <span class="eyebrow">WHAT WE AIM TO PROVIDE</span>
+                    <h2>Useful information for the whole journey.</h2>
+                </div>
+                <div class="about-capabilities-grid">
+                    <article class="about-capability-card">
+                        <span class="capability-number">01</span>
+                        <h3>Live Bus Tracking</h3>
+                        <p>View available bus location updates.</p>
+                    </article>
+                    <article class="about-capability-card">
+                        <span class="capability-number">02</span>
+                        <h3>Route Information</h3>
+                        <p>Find bus routes and important stops.</p>
+                    </article>
+                    <article class="about-capability-card">
+                        <span class="capability-number">03</span>
+                        <h3>Estimated Arrival Time</h3>
+                        <p>Get an estimate of when a bus may arrive.</p>
+                    </article>
+                    <article class="about-capability-card">
+                        <span class="capability-number">04</span>
+                        <h3>Driver Platform</h3>
+                        <p>Give drivers a way to share trip and location updates.</p>
+                    </article>
+                    <article class="about-capability-card">
+                        <span class="capability-number">05</span>
+                        <h3>Operator Dashboard</h3>
+                        <p>Help operators manage buses, routes and trips.</p>
+                    </article>
+                </div>
+                <p class="about-disclaimer">Live tracking and estimated arrivals depend on GPS availability, internet connectivity and data accuracy.</p>
+            </div>
+        </section>
+
+        <section class="founders-section">
+            <div class="container">
+                <div class="founders-heading">
+                    <span class="eyebrow">MEET THE FOUNDERS</span>
+                    <h2>Two Founders. One shared vision.</h2>
+                    <p>We believe in teamwork, equal responsibility and building something meaningful through our combined efforts.</p>
+                </div>
+                <div class="founders-grid">
+                    <article class="founder-card">
+                        <span class="founder-index" aria-hidden="true">01</span>
+                        <div class="founder-monogram" aria-hidden="true">MK</div>
+                        <div class="founder-card-copy">
+                            <span class="founder-kicker">FOUNDER</span>
+                            <h3>MD Kamran</h3>
+                            <p class="founder-title">Founder · Where Is My Bus</p>
+                            <p>Working together across product planning, technology, development, business strategy and the growth of Where Is My Bus.</p>
+                        </div>
+                        <span class="founder-card-glow" aria-hidden="true"></span>
+                    </article>
+                    <article class="founder-card">
+                        <span class="founder-index" aria-hidden="true">02</span>
+                        <div class="founder-monogram founder-monogram-alt" aria-hidden="true">GD</div>
+                        <div class="founder-card-copy">
+                            <span class="founder-kicker">FOUNDER</span>
+                            <h3>Gaurav Das</h3>
+                            <p class="founder-title">Founder · Where Is My Bus</p>
+                            <p>Working together across product planning, technology, development, business strategy and the growth of Where Is My Bus.</p>
+                        </div>
+                        <span class="founder-card-glow" aria-hidden="true"></span>
+                    </article>
+                </div>
+                <p class="founders-equality">Equal responsibility. Equal commitment. One shared mission.</p>
+            </div>
+        </section>
+
+        <section class="about-goal-section">
+            <div class="container about-goal-card">
+                <div>
+                    <span class="eyebrow">OUR GOAL</span>
+                    <h2>Start with people. Keep making it better.</h2>
+                    <p>Start small, listen to passengers, work with bus operators and keep improving the platform.</p>
+                    <p class="about-goal-emphasis">We believe better information can make every bus journey easier.</p>
+                </div>
+                <a class="btn btn-primary" href="services.html">Explore our services <span aria-hidden="true">→</span></a>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container footer-inner">
+            <p>© MD Kamran &amp; Gaurav Das</p>
+            <p>Your Bus, Your Journey, Better Information.</p>
+        </div>
+    </footer>
+</body>
+</html>
