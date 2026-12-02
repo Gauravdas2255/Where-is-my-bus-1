@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { auth } from '../firebase';
+
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -34,6 +36,48 @@ import { useApp } from '../context/AppContext';
 import { DriverTrip } from '../types/transit';
 import { getCompanyOwnerRosters } from '../utils/fleetRegistry';
 import { InteractiveMap } from './InteractiveMap';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000';
+
+type ApiOperatorDriver = {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  companyId?: string | null;
+  assignedBusId?: string | null;
+  status: string;
+};
+
+async function operatorApi<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Your session has expired. Please log in again.');
+  }
+
+  const token = await user.getIdToken();
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(options.headers as Record<string, string> | undefined),
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status}).`);
+  }
+
+  return data as T;
+}
 
 type DriverSection =
   | 'dashboard'
@@ -173,13 +217,22 @@ export const DriverDashboard: React.FC = () => {
     }
   }, [ownerBuses, selectedDriverBus, driverTrip]);
 
-  const [elapsedText, setElapsedText] = useState('00:00:00');
-  const [lastGpsUpdatedAt, setLastGpsUpdatedAt] = useState<number | null>(null);
-  const [gpsEnabled, setGpsEnabled] = useState<boolean>(() => Boolean(driverTrip || driverGpsCoords));
-  const [gpsStatus, setGpsStatus] = useState<string>(
-    driverTrip || driverGpsCoords ? (hi ? 'GPS सक्रिय' : 'GPS active') : hi ? 'GPS बंद है' : 'GPS off'
-  );
-  const watchIdRef = useRef<number | null>(null);
+const [elapsedText, setElapsedText] = useState('00:00:00');
+const [lastGpsUpdatedAt, setLastGpsUpdatedAt] = useState<number | null>(null);
+
+const [gpsEnabled, setGpsEnabled] = useState(false);
+const [isAcquiringGps, setIsAcquiringGps] = useState(false);
+const [gpsStatus, setGpsStatus] = useState<string>(
+  hi ? 'GPS बंद है' : 'GPS off'
+);
+
+const watchIdRef = useRef<number | null>(null);
+const gpsFixReceivedRef = useRef(false);
+
+// Live trip tracking refs
+const tripActiveRef = useRef(false);
+const gpsUpdateInFlightRef = useRef(false);
+const lastGpsSentAtRef = useRef(0);
 
   // Battery & Handover State
   const [batteryLevel, setBatteryLevel] = useState<number>(85);
@@ -385,65 +438,145 @@ export const DriverDashboard: React.FC = () => {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const toggleDriverGps = () => {
-    if (gpsEnabled || watchIdRef.current !== null) {
-      if (driverTrip) {
-        showToast(
-          hi ? 'सक्रिय यात्रा के दौरान GPS बंद नहीं किया जा सकता।' : 'GPS stays active while trip is running.',
-          'warning'
-        );
-        return;
-      }
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-      setGpsEnabled(false);
-      setDriverGpsCoords(null);
-      setGpsStatus(hi ? 'GPS बंद है' : 'GPS turned off');
-      showToast(hi ? 'लाइव GPS बंद किया गया।' : 'GPS turned off.');
-      return;
-    }
+  const sendDriverGpsUpdate = async (
+  lat: number,
+  lng: number,
+  speed: number | null = null,
+  heading: number | null = null,
+  force = false
+) => {
+  if (!tripActiveRef.current || gpsUpdateInFlightRef.current) {
+    return;
+  }
 
-    setGpsEnabled(true);
-    setLastGpsUpdatedAt(Date.now());
+  // Send at most one update every 3 seconds.
+  if (!force && Date.now() - lastGpsSentAtRef.current < 3000) {
+    return;
+  }
 
-    if (!navigator.geolocation) {
-      const fallbackLat = matchedSimBus?.lat || 23.3522;
-      const fallbackLng = matchedSimBus?.lng || 85.3347;
-      setDriverGpsCoords({ lat: fallbackLat, lng: fallbackLng });
-      setGpsStatus(`${fallbackLat.toFixed(4)}, ${fallbackLng.toFixed(4)} (Route GPS)`);
-      showToast(hi ? 'मार्ग GPS सक्षम किया गया। अब आप यात्रा शुरू कर सकते हैं।' : 'Route GPS enabled. You can now start your trip.');
-      return;
-    }
+  gpsUpdateInFlightRef.current = true;
+  lastGpsSentAtRef.current = Date.now();
 
-    setGpsStatus(hi ? 'GPS स्थान सक्रिय कर रहा है…' : 'Acquiring GPS…');
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setDriverGpsCoords({ lat, lng });
-        setLastGpsUpdatedAt(Date.now());
-        setGpsStatus(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-      },
-      () => {
-        watchIdRef.current = null;
-        const fallbackLat = matchedSimBus?.lat || 23.3522;
-        const fallbackLng = matchedSimBus?.lng || 85.3347;
-        setDriverGpsCoords({ lat: fallbackLat, lng: fallbackLng });
-        setLastGpsUpdatedAt(Date.now());
-        setGpsStatus(`${fallbackLat.toFixed(4)}, ${fallbackLng.toFixed(4)} (Route Lock)`);
-        showToast(
-          hi
-            ? 'डिवाइस लोकेशन ब्लॉक होने के कारण रूट GPS सक्षम किया गया। अब यात्रा शुरू करें।'
-            : 'Browser location restricted — Route GPS enabled so you can start your trip.',
-          'warning'
-        );
-      },
-      { enableHighAccuracy: settings.highAccuracyGps, maximumAge: 0, timeout: 8000 }
+  try {
+    await operatorApi('/api/driver/trips/location', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        lat,
+        lng,
+        speed,
+        heading,
+      }),
+    });
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to update live GPS location.',
+      'warning'
     );
-    showToast(hi ? 'GPS सक्षम हो गया है। अब यात्रा शुरू कर सकते हैं।' : 'GPS enabled. Ready to Start Trip.');
-  };
+  } finally {
+    gpsUpdateInFlightRef.current = false;
+  }
+};
+const toggleDriverGps = () => {
+  // Turn GPS off, unless a trip is active.
+  if (gpsEnabled || watchIdRef.current !== null) {
+    if (driverTrip) {
+      showToast('GPS stays active while trip is running.', 'warning');
+      return;
+    }
+
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+
+    watchIdRef.current = null;
+    gpsFixReceivedRef.current = false;
+
+    setGpsEnabled(false);
+    setIsAcquiringGps(false);
+    setDriverGpsCoords(null);
+    setLastGpsUpdatedAt(null);
+    setGpsStatus('GPS turned off');
+
+    showToast('GPS turned off.');
+    return;
+  }
+
+  // Never use simulated coordinates as genuine GPS.
+  if (!navigator.geolocation) {
+    gpsFixReceivedRef.current = false;
+    setGpsEnabled(false);
+    setIsAcquiringGps(false);
+    setDriverGpsCoords(null);
+    setLastGpsUpdatedAt(null);
+    setGpsStatus('Geolocation is not supported by this browser.');
+
+    showToast('Your browser does not support GPS location.', 'error');
+    return;
+  }
+
+  gpsFixReceivedRef.current = false;
+  setGpsEnabled(false);
+  setIsAcquiringGps(true);
+  setDriverGpsCoords(null);
+  setLastGpsUpdatedAt(null);
+  setGpsStatus('Acquiring genuine GPS location...');
+
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+
+      // Confirm that an actual browser GPS position was received.
+      gpsFixReceivedRef.current = true;
+
+      setDriverGpsCoords({ lat, lng });
+      setLastGpsUpdatedAt(Date.now());
+      setGpsEnabled(true);
+      setIsAcquiringGps(false);
+      setGpsStatus(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+      void sendDriverGpsUpdate(
+  lat,
+  lng,
+  pos.coords.speed,
+  pos.coords.heading
+);
+    },
+    (error) => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+
+      watchIdRef.current = null;
+      gpsFixReceivedRef.current = false;
+
+      setGpsEnabled(false);
+      setIsAcquiringGps(false);
+      setDriverGpsCoords(null);
+      setLastGpsUpdatedAt(null);
+
+      setGpsStatus(
+        error.code === error.PERMISSION_DENIED
+          ? 'Location permission denied'
+          : 'Unable to obtain GPS location'
+      );
+
+      showToast(
+        'Genuine GPS unavailable. Please allow location access and try again.',
+        'warning'
+      );
+    },
+    {
+      enableHighAccuracy: settings.highAccuracyGps,
+      maximumAge: 0,
+      timeout: 15000,
+    }
+  );
+
+  watchIdRef.current = watchId;
+  showToast('Requesting genuine GPS location...');
+};
 
   const handleSubmitCompanyOwner = (e: React.FormEvent) => {
     e.preventDefault();
@@ -470,30 +603,73 @@ export const DriverDashboard: React.FC = () => {
     );
   };
 
-  const handleStartTrip = () => {
-    if (!gpsEnabled) {
-      showToast(
-        hi
-          ? 'यात्रा शुरू करने से पहले कृपया "GPS चालू करें" पर क्लिक करें।'
-          : 'Please enable GPS first before starting your trip.',
-        'warning'
-      );
-      return;
-    }
-    if (!selectedDriverBus) {
-      showToast(
-        hi ? 'कृपया पहले अपने मालिक की बस चुनें।' : 'Please select a bus belonging to your owner first.',
-        'error'
-      );
-      return;
-    }
-    startDriverTrip(selectedDriverBus);
-    setLastGpsUpdatedAt(Date.now());
+  const handleStartTrip = async () => {
+  if (
+    !gpsEnabled ||
+    !gpsFixReceivedRef.current ||
+    !driverGpsCoords ||
+    !lastGpsUpdatedAt
+  ) {
+    showToast(
+      hi
+        ? 'यात्रा शुरू करने से पहले वास्तविक GPS लोकेशन प्राप्त करें।'
+        : 'Please obtain a genuine GPS location before starting your trip.',
+      'warning'
+    );
+    return;
+  }
+
+  const gpsAge = Date.now() - lastGpsUpdatedAt;
+
+  if (gpsAge < 0 || gpsAge > 15000) {
+    setGpsEnabled(false);
+    setGpsStatus(hi ? 'GPS लोकेशन पुरानी है' : 'GPS location is stale');
+
+    showToast(
+      hi
+        ? 'GPS लोकेशन पुरानी है। कृपया नई लोकेशन प्राप्त करें।'
+        : 'GPS location is outdated. Please refresh your GPS location.',
+      'warning'
+    );
+    return;
+  }
+
+  if (!selectedDriverBus) {
+    showToast(
+      hi
+        ? 'कृपया पहले अपनी निर्धारित बस चुनें।'
+        : 'Please select your assigned bus first.',
+      'error'
+    );
+    return;
+  }
+
+  try {
+    const result = await operatorApi<{ busNumber: string }>(
+      '/api/driver/trips/start',
+      { method: 'POST' }
+    );
+
+    const tripBusNumber = result.busNumber || selectedDriverBus;
+
+    tripActiveRef.current = true;
+    lastGpsSentAtRef.current = 0;
+
+    startDriverTrip(tripBusNumber);
+
+    await sendDriverGpsUpdate(
+      driverGpsCoords.lat,
+      driverGpsCoords.lng,
+      null,
+      null,
+      true
+    );
+
     setNotifications((prev) => [
       {
         id: `trip-start-${Date.now()}`,
-        title: `Trip Started · ${selectedDriverBus}`,
-        titleHi: `यात्रा शुरू · ${selectedDriverBus}`,
+        title: `Trip Started · ${tripBusNumber}`,
+        titleHi: `यात्रा शुरू · ${tripBusNumber}`,
         subtitle: `${confirmedCompany} · ${routeOriginLabel} → ${routeDestLabel}`,
         subtitleHi: `${confirmedCompany} · ${routeOriginLabel} → ${routeDestLabel}`,
         timeLabel: formatClock(Date.now()),
@@ -502,20 +678,62 @@ export const DriverDashboard: React.FC = () => {
       },
       ...prev,
     ]);
-    showToast(hi ? `${selectedDriverBus} पर यात्रा शुरू हुई।` : `Trip started on ${selectedDriverBus}.`);
-  };
 
-  const handleEndTrip = () => {
+    showToast(
+      hi
+        ? `${tripBusNumber} पर यात्रा शुरू हुई।`
+        : `Trip started on ${tripBusNumber}.`
+    );
+  } catch (error) {
+    tripActiveRef.current = false;
+
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to start trip. Please try again.',
+      'error'
+    );
+  }
+};
+
+const handleEndTrip = async () => {
+  try {
+    await operatorApi('/api/driver/trips/end', {
+      method: 'POST',
+    });
+
+    tripActiveRef.current = false;
+    lastGpsSentAtRef.current = 0;
+
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
     }
+
+    watchIdRef.current = null;
+    gpsFixReceivedRef.current = false;
+
     endDriverTrip();
+
     setGpsEnabled(false);
+    setIsAcquiringGps(false);
     setDriverGpsCoords(null);
+    setLastGpsUpdatedAt(null);
     setGpsStatus(hi ? 'GPS बंद है' : 'GPS off');
-    showToast(hi ? 'यात्रा समाप्त हुई और इतिहास में सहेजी गई।' : 'Trip ended and saved to your trip history.');
-  };
+
+    showToast(
+      hi
+        ? 'यात्रा समाप्त हुई और इतिहास में सहेजी गई।'
+        : 'Trip ended and saved to your trip history.'
+    );
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to end trip. Please try again.',
+      'error'
+    );
+  }
+};
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();

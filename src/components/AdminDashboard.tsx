@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { auth } from '../firebase';
 import {
   Activity,
   AlertTriangle,
@@ -60,6 +61,20 @@ type AdminSection =
   | 'activity-logs';
 
 type AnalyticsRange = '7d' | '30d' | 'quarter';
+// API configuration
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000'
+).replace(/\/+$/, '');
+// Firebase pending application type
+interface FirebasePendingUser {
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'Driver' | 'Operator';
+  companyName: string;
+  createdAt: string | null;
+}
 
 interface AdminPassenger {
   id: string;
@@ -790,7 +805,13 @@ export const AdminDashboard: React.FC = () => {
   const [nowClock, setNowClock] = useState(() => new Date());
   const [sidebarBusImgFailed, setSidebarBusImgFailed] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'warning' | 'error' } | null>(null);
-
+const [firebaseApplications, setFirebaseApplications] = useState<FirebasePendingUser[]>([]);
+const [applicationsLoading, setApplicationsLoading] = useState(false);
+const [applicationsError, setApplicationsError] = useState('');
+const [applicationActionUid, setApplicationActionUid] = useState<string | null>(null);
+const [operatorMigrationUid, setOperatorMigrationUid] = useState('');
+const [operatorMigrationLoading, setOperatorMigrationLoading] = useState(false);
+const [operatorMigrationResult, setOperatorMigrationResult] = useState('');
   // Analytics chart state
   const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('7d');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -861,6 +882,193 @@ export const AdminDashboard: React.FC = () => {
   const notifyUser = (text: string, tone: 'success' | 'warning' | 'error' = 'success') => {
     setToast({ text, tone });
   };
+
+  useEffect(() => {
+  if (section !== 'bus-owners') return;
+
+  const controller = new AbortController();
+
+  const loadApplications = async () => {
+    setApplicationsLoading(true);
+    setApplicationsError('');
+
+    try {
+      const currentUser = auth.currentUser;
+
+      if (!currentUser) {
+        throw new Error('Admin authentication is required.');
+      }
+
+      const token = await currentUser.getIdToken();
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/pending-users`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Unable to load applications.');
+      }
+
+      setFirebaseApplications(
+        Array.isArray(result.users) ? result.users : []
+      );
+    } catch (error) {
+      if (controller.signal.aborted) return;
+
+      setApplicationsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load Firebase applications.'
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setApplicationsLoading(false);
+      }
+    }
+  };
+
+  void loadApplications();
+
+  return () => controller.abort();
+}, [section, account?.uid]);
+
+const handleFirebaseApplicationAction = async (
+  uid: string,
+  action: 'approve' | 'reject'
+) => {
+  if (applicationActionUid) return;
+
+  if (
+    action === 'reject' &&
+    !window.confirm('Are you sure you want to reject this application?')
+  ) {
+    return;
+  }
+
+  setApplicationActionUid(uid);
+
+  try {
+    const currentUser = auth.currentUser;
+
+    if (!currentUser) {
+      throw new Error('Admin authentication is required.');
+    }
+
+    const token = await currentUser.getIdToken();
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/admin/users/${encodeURIComponent(uid)}/${action}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        ...(action === 'reject'
+          ? {
+              body: JSON.stringify({
+                reason: 'Rejected by Admin.',
+              }),
+            }
+          : {}),
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || `Unable to ${action} application.`);
+    }
+
+    setFirebaseApplications((previous) =>
+      previous.filter((user) => user.uid !== uid)
+    );
+
+    notifyUser(
+      result.message ||
+        (action === 'approve'
+          ? 'Application approved successfully.'
+          : 'Application rejected successfully.'),
+      'success'
+    );
+  } catch (error) {
+    notifyUser(
+      error instanceof Error
+        ? error.message
+        : `Unable to ${action} application.`,
+      'error'
+    );
+  } finally {
+    setApplicationActionUid(null);
+  }
+};
+
+const handleApproveFirebaseApplication = (uid: string) =>
+  handleFirebaseApplicationAction(uid, 'approve');
+
+const handleRejectFirebaseApplication = (uid: string) =>
+  handleFirebaseApplicationAction(uid, 'reject');
+
+const handleProvisionOperatorCompany = async () => {
+  const uid = operatorMigrationUid.trim();
+
+  if (!uid || operatorMigrationLoading) {
+    return;
+  }
+
+  if (!window.confirm('Provision a company for this existing Operator account?')) {
+    return;
+  }
+
+  setOperatorMigrationLoading(true);
+  setOperatorMigrationResult('');
+
+  try {
+    const currentUser = auth.currentUser;
+
+    if (!currentUser) {
+      throw new Error('Admin authentication is required.');
+    }
+
+    const token = await currentUser.getIdToken();
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/admin/operators/${encodeURIComponent(uid)}/provision-company`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Company provisioning failed.');
+    }
+
+    setOperatorMigrationResult(result.message || 'Company provisioned successfully.');
+    notifyUser('Operator company provisioning successful.', 'success');
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Company provisioning failed.';
+
+    setOperatorMigrationResult(message);
+    notifyUser(message, 'error');
+  } finally {
+    setOperatorMigrationLoading(false);
+  }
+};
 
   const commitStore = (updater: (prev: AdminStoreData) => AdminStoreData) => {
     setStore((prev) => {
@@ -2666,6 +2874,145 @@ export const AdminDashboard: React.FC = () => {
                   ))}
                 </div>
               </div>
+{/* TEMPORARY EXISTING OPERATOR MIGRATION */}
+<div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-slate-900 p-4 space-y-3">
+  <div>
+    <h3 className="text-base font-bold text-slate-800 dark:text-white">
+      Existing Operator Company Migration
+    </h3>
+    <p className="text-xs text-slate-600 dark:text-slate-400">
+      Link an already-approved Operator account to its company record.
+    </p>
+  </div>
+
+  <input
+    type="text"
+    value={operatorMigrationUid}
+    onChange={(e) => setOperatorMigrationUid(e.target.value)}
+    placeholder="Enter Operator Firebase UID"
+    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+  />
+
+  <button
+    type="button"
+    onClick={handleProvisionOperatorCompany}
+    disabled={!operatorMigrationUid.trim() || operatorMigrationLoading}
+    className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+  >
+    {operatorMigrationLoading ? 'Provisioning...' : 'Provision Operator Company'}
+  </button>
+
+  {operatorMigrationResult && (
+    <p className="text-sm text-slate-700 dark:text-slate-300">
+      {operatorMigrationResult}
+    </p>
+  )}
+</div>
+{/* REAL FIREBASE REGISTRATION APPLICATIONS */}
+<div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-slate-900 p-4 space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 className="text-base font-bold text-[#092766] dark:text-white">
+        Firebase Registration Applications
+      </h3>
+      <p className="text-xs text-slate-600 dark:text-slate-400">
+        Real Driver and Operator applications awaiting Admin approval.
+      </p>
+    </div>
+
+    <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+      {firebaseApplications.length} Pending
+    </span>
+  </div>
+
+  {applicationsLoading && (
+    <p className="text-sm text-slate-500">
+      Loading Firebase applications...
+    </p>
+  )}
+
+  {applicationsError && (
+    <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300">
+      {applicationsError}
+    </div>
+  )}
+
+  {!applicationsLoading &&
+    !applicationsError &&
+    firebaseApplications.length === 0 && (
+      <div className="p-4 rounded-lg bg-white dark:bg-slate-800 text-sm text-slate-500 dark:text-slate-400 text-center">
+        No pending Firebase applications.
+      </div>
+    )}
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+    {firebaseApplications.map((user) => (
+      <div
+        key={user.uid}
+        className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h4 className="font-bold text-sm text-[#092766] dark:text-white">
+              {user.name || 'Unnamed applicant'}
+            </h4>
+            <p className="text-xs text-slate-500">
+              {user.role} Application
+            </p>
+          </div>
+
+          <span className="px-2 py-1 rounded-md bg-amber-100 text-amber-800 text-xs font-semibold">
+            Pending
+          </span>
+        </div>
+
+        <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+          <p>
+            <strong>Company:</strong>{' '}
+            {user.companyName || 'Company information missing'}
+          </p>
+          <p>
+            <strong>Email:</strong> {user.email}
+          </p>
+          <p>
+            <strong>Phone:</strong> {user.phone || 'Not provided'}
+          </p>
+          <p>
+            <strong>Applied:</strong>{' '}
+            {user.createdAt
+              ? new Date(user.createdAt).toLocaleString()
+              : 'Date unavailable'}
+          </p>
+        </div>
+
+        <div className="flex gap-2 pt-2">
+          <button
+            type="button"
+            disabled={
+              applicationActionUid !== null ||
+              !user.companyName.trim()
+            }
+            onClick={() => handleApproveFirebaseApplication(user.uid)}
+            className="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {applicationActionUid === user.uid
+              ? 'Processing...'
+              : 'Approve'}
+          </button>
+
+          <button
+            type="button"
+            disabled={applicationActionUid !== null}
+            onClick={() => handleRejectFirebaseApplication(user.uid)}
+            className="flex-1 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Reject
+          </button>
+        </div>
+      </div>
+    ))}
+  </div>
+</div>
 
               <form
                 onSubmit={handleAddOwner}

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { isSignupInProgress } from '../authFlow';
 import { INITIAL_ROUTES, INITIAL_SIMULATED_BUSES, INITIAL_STOPS } from '../data/transitData';
 import {
   Account,
@@ -19,6 +20,7 @@ import {
 import { computeBusNextStop, getPointAlongRoute } from '../utils/transitEngine';
 
 interface AppContextValue {
+  authLoading: boolean;
   theme: Theme;
   toggleTheme: () => void;
   language: Language;
@@ -391,7 +393,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved === 'hi' ? 'hi' : 'en';
   });
 
+
   const [account, setAccountState] = useState<Account | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   const [activePage, setActivePageState] = useState<PageView>('home');
   const [isSiteMaximized, setSiteMaximized] = useState(false);
@@ -552,16 +556,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActivePageState('home');
   };
 
+
   // Restore and validate the Firebase session whenever the app loads.
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!firebaseUser) {
-        setAccount(null);
-        setActivePageState('home');
-        return;
-      }
+  if (isSignupInProgress()) return;
 
-      try {
+  try {
+        if (!firebaseUser) {
+          setAccount(null);
+          setActivePageState('home');
+          return;
+        }
+
         const profileSnapshot = await getDoc(
           doc(db, 'users', firebaseUser.uid)
         );
@@ -574,6 +581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const profile = profileSnapshot.data();
+
         const allowedRoles: UserRole[] = [
           'Passenger',
           'Driver',
@@ -592,6 +600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const restoredAccount: Account = {
+          uid: firebaseUser.uid,
           name: typeof profile.name === 'string' ? profile.name : '',
           email: firebaseUser.email || '',
           phone: typeof profile.phone === 'string' ? profile.phone : '',
@@ -599,7 +608,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? profile.phoneDigits
             : '',
           role: profile.role as UserRole,
-          passwordHash: '',
           ...(typeof profile.companyName === 'string'
             ? { companyName: profile.companyName }
             : {})
@@ -607,16 +615,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setAccount(restoredAccount);
         setActivePageState('workspace');
+
       } catch (error) {
         console.error('Firebase session restoration failed:', error);
-        await signOut(auth);
+
+        try {
+          await signOut(auth);
+        } catch (signOutError) {
+          console.error('Firebase sign-out failed:', signOutError);
+        }
+
         setAccount(null);
         setActivePageState('home');
+
+      } finally {
+        setAuthLoading(false);
       }
     });
 
     return unsubscribe;
   }, []);
+
 
   const openLoginForRole = (role: UserRole) => {
     setAuthRole(role);
@@ -657,7 +676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const ownsBus = op.buses.some((b: { number: string }) => b.number === busNumber);
           if (ownsBus) {
             const phoneDigits = account.phoneDigits || normalizePhone(account.phone);
-            const existingDriver = op.drivers.find((d: { phoneDigits?: string; phone?: string }) => 
+            const existingDriver = op.drivers.find((d: { phoneDigits?: string; phone?: string }) =>
               (d.phoneDigits && d.phoneDigits === phoneDigits) || d.phone === account.phone
             );
             if (existingDriver) {
@@ -941,7 +960,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider
       value={{
-        theme,
+    authLoading,
+    theme,
         toggleTheme: () => setTheme((t) => (t === 'light' ? 'dark' : 'light')),
         language,
         toggleLanguage: () => setLanguage((l) => (l === 'en' ? 'hi' : 'en')),

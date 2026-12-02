@@ -24,5 +24,13 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+"exclude": [
+  "dist",
+  "**/*.backup.ts",
+  "**/*.backup.tsx",
+  "**/*.before-role-fix.ts",
+  "**/*.before-role-fix.tsx",
+  "**/*.safe-backup.ts",
+  "**/*.safe-backup.tsx"
+]
 }

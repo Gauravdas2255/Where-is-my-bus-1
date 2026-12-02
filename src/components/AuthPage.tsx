@@ -1,11 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { createUserWithEmailAndPassword, deleteUser, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { ArrowRight, Building2, Eye, EyeOff, Lock, Mail, Phone, User } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Account, UserRole } from '../types/transit';
-import { getCompanyOwnerRosters } from '../utils/fleetRegistry';
+import { setSignupInProgress } from '../authFlow';
+
+interface ActiveCompany {
+  companyId: string;
+  companyName: string;
+}
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000'
+).replace(/\/+$/, '');
 
 type AuthMode = 'login' | 'signup' | 'reset';
 
@@ -25,11 +34,7 @@ const COUNTRY_CODES = [
   { code: '+966', label: 'Saudi Arabia (+966)', short: 'SA +966' },
 ];
 
-async function hashPassword(password: string): Promise<string> {
-  const bytes = new TextEncoder().encode(password);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
+
 
 function normalizePhone(val: string): string {
   return val.replace(/\D/g, '');
@@ -63,10 +68,11 @@ export const AuthPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [role, setRole] = useState<UserRole>(authRole || 'Passenger');
-  const ownerRosters = useMemo(() => getCompanyOwnerRosters(), []);
-  const [driverCompany, setDriverCompany] = useState<string>(
-    () => ownerRosters[0]?.companyName || 'Jharkhand Express Fleet'
-  );
+  const [driverCompanies, setDriverCompanies] = useState<ActiveCompany[]>([]);
+const [driverCompanyId, setDriverCompanyId] = useState('');
+const [driverCompaniesLoading, setDriverCompaniesLoading] = useState(false);
+const [driverCompaniesError, setDriverCompaniesError] = useState('');
+  const [operatorCompany, setOperatorCompany] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [showLoginPass, setShowLoginPass] = useState(false);
@@ -82,6 +88,70 @@ export const AuthPage: React.FC = () => {
       setMessage(null);
     }
   }, [authRole]);
+  React.useEffect(() => {
+  if (role !== 'Driver') return;
+
+  const controller = new AbortController();
+
+  const loadCompanies = async () => {
+    setDriverCompaniesLoading(true);
+    setDriverCompaniesError('');
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/companies`,
+        { signal: controller.signal }
+      );
+
+      if (!response.ok) {
+        throw new Error('Unable to load registered companies.');
+      }
+
+      const data = await response.json();
+
+      const companies: ActiveCompany[] = Array.isArray(data.companies)
+        ? data.companies.filter(
+            (company: ActiveCompany) =>
+              typeof company.companyId === 'string' &&
+              typeof company.companyName === 'string' &&
+              company.companyId.trim() &&
+              company.companyName.trim()
+          )
+        : [];
+
+      setDriverCompanies(companies);
+
+      setDriverCompanyId((current) =>
+        companies.some((company) => company.companyId === current)
+          ? current
+          : companies[0]?.companyId || ''
+      );
+
+      if (companies.length === 0) {
+        setDriverCompaniesError(
+          'No active registered companies are currently available.'
+        );
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error('Company loading failed:', error);
+        setDriverCompanies([]);
+        setDriverCompanyId('');
+        setDriverCompaniesError(
+          'Could not load companies. Please try again.'
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setDriverCompaniesLoading(false);
+      }
+    }
+  };
+
+  loadCompanies();
+
+  return () => controller.abort();
+}, [role]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,10 +184,19 @@ export const AuthPage: React.FC = () => {
         throw new Error('Your account has an invalid role.');
       }
 
-      if (profile.status !== 'active') {
-        await signOut(auth);
-        throw new Error('Your account is not active. Please contact the administrator.');
-      }
+      if (profile.status === 'pending') {
+  await signOut(auth);
+  throw new Error(
+    'Your account is awaiting Admin approval. Please try logging in after approval.'
+  );
+}
+
+if (profile.status !== 'active') {
+  await signOut(auth);
+  throw new Error(
+    'Your account is not active. Please contact the administrator.'
+  );
+}
 
       const verifiedRole = profile.role as UserRole;
 
@@ -125,9 +204,9 @@ export const AuthPage: React.FC = () => {
         await signOut(auth);
         throw new Error(`This account is not registered as ${authRole}.`);
       }
-
       const account: Account = {
-        name: profile.name || credential.user.displayName || 'User',
+      uid: credential.user.uid,
+      name: profile.name || credential.user.displayName || 'User',
         email: credential.user.email || loginEmail,
         phone: profile.phone || '',
         phoneDigits: profile.phoneDigits || '',
@@ -145,69 +224,123 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMessage(null);
 
-    const trimmedName = name.trim();
-    const signupEmail = email.trim().toLowerCase();
-    const localDigits = normalizePhone(phone);
-    const codeDigits = normalizePhone(countryCode);
-    const phoneDigits = `${codeDigits}${localDigits}`;
+const handleSignup = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setMessage(null);
 
-    if (!trimmedName) {
-      setMessage({ type: 'error', text: 'Please enter your full name.' });
-      return;
+  const trimmedName = name.trim();
+  const signupEmail = email.trim().toLowerCase();
+  const localDigits = normalizePhone(phone);
+  const codeDigits = normalizePhone(countryCode);
+  const phoneDigits = `${codeDigits}${localDigits}`;
+
+  if (!trimmedName) {
+    setMessage({ type: 'error', text: 'Please enter your full name.' });
+    return;
+  }
+
+  if (!signupEmail || !signupEmail.includes('@')) {
+    setMessage({ type: 'error', text: 'Please enter a valid email address.' });
+    return;
+  }
+
+  if (localDigits.length < 7 || localDigits.length > 15) {
+    setMessage({ type: 'error', text: 'Enter a valid 7–15 digit mobile number.' });
+    return;
+  }
+
+  if (password.length < 6) {
+    setMessage({ type: 'error', text: 'Password must be at least 6 characters.' });
+    return;
+  }
+
+  if (password !== confirmPassword) {
+    setMessage({ type: 'error', text: 'Passwords do not match.' });
+    return;
+  }
+
+  if (role === 'Admin') {
+    setMessage({
+      type: 'error',
+      text: 'Admin accounts cannot be created through public signup.',
+    });
+    return;
+  }
+
+  if (role === 'Operator' && !operatorCompany.trim()) {
+  setMessage({
+    type: 'error',
+    text: 'Please enter your company name.',
+  });
+  return;
+}
+
+ if (
+  role === 'Driver' &&
+  !driverCompanies.some(
+    (company) => company.companyId === driverCompanyId
+  )
+) {
+  setMessage({
+    type: 'error',
+    text: 'Please select a valid active registered company.',
+  });
+  return;
+}
+  setSignupInProgress(true);
+  let createdUser = null;
+
+  try {
+    const credential = await createUserWithEmailAndPassword(
+      auth,
+      signupEmail,
+      password
+    );
+
+    createdUser = credential.user;
+
+    const accountStatus = role === 'Passenger' ? 'active' : 'pending';
+
+    const profileData = {
+      name: trimmedName,
+      email: signupEmail,
+      phone: `${countryCode} ${phone.trim()}`,
+      phoneDigits,
+      role,
+      status: accountStatus,
+      createdAt: serverTimestamp(),
+     ...(role === 'Driver'
+  ? {
+      companyId: driverCompanyId,
+      companyName: driverCompanies.find(
+        (company) => company.companyId === driverCompanyId
+      )!.companyName,
     }
+  : {}),
+...(role === 'Operator'
+  ? { companyName: operatorCompany.trim() }
+  : {}),
+    };
 
-    if (!signupEmail || !signupEmail.includes('@')) {
-      setMessage({ type: 'error', text: 'Please enter a valid email address.' });
-      return;
-    }
-
-    if (localDigits.length < 7 || localDigits.length > 15) {
-      setMessage({ type: 'error', text: 'Enter a valid 7–15 digit mobile number.' });
-      return;
-    }
-
-    if (password.length < 6) {
-      setMessage({ type: 'error', text: 'Password must be at least 6 characters.' });
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setMessage({ type: 'error', text: 'Passwords do not match.' });
-      return;
-    }
-
-    let createdUser = null;
 
     try {
-      const credential = await createUserWithEmailAndPassword(
-        auth,
-        signupEmail,
-        password
+      await setDoc(
+        doc(db, 'users', credential.user.uid),
+        profileData
       );
+    } catch (profileError) {
+      await deleteUser(credential.user);
+      await signOut(auth);
+      throw profileError;
+    }
+    finally {
+    setSignupInProgress(false);
+  }
 
-      createdUser = credential.user;
-
-      try {
-        await setDoc(doc(db, 'users', credential.user.uid), {
-          name: trimmedName,
-          email: signupEmail,
-          phone: `${countryCode} ${phone.trim()}`,
-          phoneDigits,
-          role: 'Passenger',
-          status: 'active',
-          createdAt: serverTimestamp(),
-        });
-      } catch (profileError) {
-        await deleteUser(credential.user);
-        await signOut(auth);
-        throw profileError;
-      }
-
+    if (role === 'Passenger') {
       const account: Account = {
+        uid: credential.user.uid,
         name: trimmedName,
         email: signupEmail,
         phone: `${countryCode} ${phone.trim()}`,
@@ -217,21 +350,36 @@ export const AuthPage: React.FC = () => {
 
       setAccount(account);
       setActivePage('workspace');
-    } catch (error) {
-      if (createdUser && auth.currentUser?.uid === createdUser.uid) {
-        try {
-          await signOut(auth);
-        } catch {
-          // Ignore cleanup errors.
-        }
-      }
-
-      setMessage({
-        type: 'error',
-        text: error instanceof Error ? error.message : 'Registration failed. Please try again.',
-      });
+      return;
     }
-  };
+
+    await signOut(auth);
+
+    setMessage({
+      type: 'success',
+      text: `Your ${role} registration was successful. Your account is awaiting Admin approval. You can log in after approval.`,
+    });
+
+    setPassword('');
+    setConfirmPassword('');
+  } catch (error) {
+    if (createdUser && auth.currentUser?.uid === createdUser.uid) {
+      try {
+        await signOut(auth);
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+
+    setMessage({
+      type: 'error',
+      text: error instanceof Error
+        ? error.message
+        : 'Registration failed. Please try again.',
+    });
+  }
+};
+
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -634,14 +782,89 @@ export const AuthPage: React.FC = () => {
                 </label>
               </div>
 
-<div className="rounded-xl border border-blue-100 dark:border-slate-700 bg-blue-50/70 dark:bg-slate-800/70 p-3">
-                <span className="block text-xs font-bold text-[#1769df] dark:text-[#79aaff]">
-                  Account Type
-                </span>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                  New accounts are registered as Passengers. Driver, Operator and Admin access requires authorization.
-                </p>
-              </div>
+            <div className="space-y-1.5">
+  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+    Account Type
+  </span>
+
+  <div className="grid grid-cols-3 gap-2">
+    {(['Passenger', 'Driver', 'Operator'] as UserRole[]).map((r) => (
+      <button
+        key={r}
+        type="button"
+        onClick={() => setRole(r)}
+        className={`py-2 px-2 rounded-xl border text-xs font-bold transition-colors ${
+          role === r
+            ? 'border-[#1769df] bg-blue-50 dark:bg-slate-800 text-[#1769df] dark:text-[#79aaff]'
+            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+        }`}
+      >
+        {r}
+      </button>
+    ))}
+  </div>
+</div>
+
+{role === 'Driver' && (
+  <label className="block space-y-1">
+    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+      Select Company / Owner Name
+    </span>
+
+    <div className="relative">
+      <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+
+
+<select
+  value={driverCompanyId}
+  onChange={(e) => setDriverCompanyId(e.target.value)}
+  required
+  disabled={driverCompaniesLoading || driverCompanies.length === 0}
+  className="w-full h-10 pl-10 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1769df]"
+>
+  {driverCompaniesLoading ? (
+    <option value="">Loading active companies...</option>
+  ) : driverCompanies.length === 0 ? (
+    <option value="">No active companies available</option>
+  ) : (
+    driverCompanies.map((company) => (
+      <option key={company.companyId} value={company.companyId}>
+        {company.companyName}
+      </option>
+    ))
+  )}
+</select>
+
+{driverCompaniesError && (
+  <p className="mt-2 text-xs text-red-500">
+    {driverCompaniesError}
+  </p>
+)}
+
+    </div>
+  </label>
+)}
+{role === 'Operator' && (
+  <label className="block space-y-1">
+    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+      Company Name
+    </span>
+
+    <div className="relative">
+      <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+
+      <input
+        type="text"
+        value={operatorCompany}
+        onChange={(e) => setOperatorCompany(e.target.value)}
+        placeholder="Enter your company name"
+        maxLength={120}
+        required
+        className="w-full h-10 pl-10 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#1769df]"
+      />
+    </div>
+  </label>
+)}
 
               <button
                 type="submit"
@@ -668,4 +891,3 @@ export const AuthPage: React.FC = () => {
     </div>
   );
 };
-

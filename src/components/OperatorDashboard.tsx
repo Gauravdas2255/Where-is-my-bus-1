@@ -33,10 +33,13 @@ import {
   OperatorActivity,
   OperatorBus,
   OperatorData,
+  OperatorDriver,
   OperatorNotification,
   OperatorRoute,
 } from '../types/transit';
+
 import { InteractiveMap } from './InteractiveMap';
+import { auth } from '../firebase';
 
 type OperatorSection =
   | 'dashboard'
@@ -51,6 +54,48 @@ type OperatorSection =
 
 const SIDEBAR_BUS_IMAGE = '/src/assets/images/operator_sidebar_bus_1795852162387.jpg';
 const OPERATOR_AVATAR_IMAGE = '/src/assets/images/operator_avatar_1795852161622.jpg';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000';
+
+type ApiOperatorDriver = {
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  companyId?: string | null;
+  assignedBusId?: string | null;
+  status: string;
+};
+
+async function operatorApi<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Your session has expired. Please log in again.');
+  }
+
+  const token = await user.getIdToken();
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(options.headers as Record<string, string> | undefined),
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status}).`);
+  }
+
+  return data as T;
+}
 
 function formatClockTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -108,11 +153,11 @@ export const OperatorDashboard: React.FC = () => {
   const [busDriverPhone, setBusDriverPhone] = useState('');
   const [busStatusInput, setBusStatusInput] = useState<'On Trip' | 'Idle' | 'Delayed'>('On Trip');
 
-  // Driver quick-add form
-  const [driverName, setDriverName] = useState('');
-  const [driverPhone, setDriverPhone] = useState('');
-  const [driverLicense, setDriverLicense] = useState('');
-  const [driverBusAssign, setDriverBusAssign] = useState('');
+// Approved driver assignment
+const [selectedDriverUid, setSelectedDriverUid] = useState('');
+const [driverBusAssign, setDriverBusAssign] = useState('');
+const [approvedDrivers, setApprovedDrivers] = useState<ApiOperatorDriver[]>([]);
+const [apiLoading, setApiLoading] = useState(false);
 
   // Add Route form
   const [routeCode, setRouteCode] = useState('');
@@ -175,6 +220,58 @@ export const OperatorDashboard: React.FC = () => {
     }, 3500);
   };
 
+
+  const loadOperatorResources = async () => {
+  setApiLoading(true);
+
+  try {
+    const [busResult, driverResult] = await Promise.all([
+      operatorApi<{ success: boolean; buses: (OperatorBus & { id: string })[] }>(
+        '/api/operator/buses'
+      ),
+      operatorApi<{ success: boolean; drivers: ApiOperatorDriver[] }>(
+        '/api/operator/drivers'
+      ),
+    ]);
+
+    const mappedBuses: OperatorBus[] = busResult.buses.map((bus) => ({
+      ...bus,
+      id: bus.id,
+      number: bus.number || bus.id,
+      driverUid: bus.driverUid || undefined,
+    }));
+
+    const mappedDrivers: OperatorDriver[] = driverResult.drivers.map((driver) => ({
+      name: driver.name,
+      phone: driver.phone || '',
+      phoneDigits: (driver.phone || '').replace(/\D/g, ''),
+      license: '',
+      assignedBusNumber: driver.assignedBusId || undefined,
+    }));
+
+    setApprovedDrivers(driverResult.drivers);
+
+    saveOperatorData({
+      ...operatorData,
+      buses: mappedBuses,
+      drivers: mappedDrivers,
+    });
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to load company fleet.',
+      'error'
+    );
+  } finally {
+    setApiLoading(false);
+  }
+};
+
+useEffect(() => {
+  if (account?.role === 'Operator') {
+    void loadOperatorResources();
+  }
+}, [account?.uid]);
+
   const opRoutes = operatorData.routes || [];
   const opActivities = operatorData.activities || [];
   const opNotifications = operatorData.notifications || [];
@@ -194,6 +291,7 @@ export const OperatorDashboard: React.FC = () => {
       timestamp: Date.now(),
       type,
     };
+
     return {
       ...nextData,
       activities: [entry, ...(nextData.activities || [])].slice(0, 20),
@@ -358,125 +456,190 @@ export const OperatorDashboard: React.FC = () => {
     selectBusByNumber(busNum);
   };
 
-  const handleRegisterBus = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = busNumber.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleaned.length < 5 || !busRouteInput.trim()) {
-      showToast(
-        hi ? 'मान्य बस नंबर और मार्ग दर्ज करें।' : 'Enter a valid bus number and route.',
-        'error'
-      );
-      return;
-    }
-    if (operatorData.buses.some((b) => b.number === cleaned)) {
-      showToast(
-        hi ? 'यह बस नंबर पहले से पंजीकृत है।' : 'This bus number is already registered.',
-        'error'
-      );
-      return;
-    }
-    const newBus: OperatorBus = {
-      number: cleaned,
-      route: busRouteInput.trim(),
-      capacity: Number(busCapacity) || 40,
-      isActive: busStatusInput !== 'Idle',
-      driverName: busDriverName.trim() || undefined,
-      driverPhone: busDriverPhone.trim() || undefined,
-      status: busStatusInput,
-      busType: busType.trim() || 'Standard Coach',
-    };
-    let nextDrivers = [...operatorData.drivers];
-    if (busDriverName.trim() && busDriverPhone.trim()) {
-      const digits = busDriverPhone.replace(/\D/g, '');
-      if (!nextDrivers.some((d) => d.phoneDigits === digits)) {
-        nextDrivers.push({
-          name: busDriverName.trim(),
-          phone: busDriverPhone.trim(),
-          phoneDigits: digits,
-          license: `DL-${cleaned.slice(-4)}`,
-          assignedBusNumber: cleaned,
-        });
-      }
-    }
-    const next = pushActivity(
-      { ...operatorData, buses: [newBus, ...operatorData.buses], drivers: nextDrivers },
-      `New bus ${cleaned} registered on ${newBus.route}`,
-      `नई बस ${cleaned} (${newBus.route}) पंजीकृत हुई`,
-      'register'
+  const handleRegisterBus = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  const cleaned = busNumber.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const route = busRouteInput.trim();
+
+  if (cleaned.length < 5 || !route) {
+    showToast(
+      hi ? 'मान्य बस नंबर और मार्ग दर्ज करें।' : 'Enter a valid bus number and route.',
+      'error'
     );
-    saveOperatorData(next);
+    return;
+  }
+
+  if (operatorData.buses.some((b) => b.number === cleaned)) {
+    showToast(
+      hi ? 'यह बस नंबर पहले से पंजीकृत है।' : 'This bus number is already registered.',
+      'error'
+    );
+    return;
+  }
+
+  try {
+    setApiLoading(true);
+
+    await operatorApi('/api/operator/buses', {
+      method: 'POST',
+      body: JSON.stringify({
+        number: cleaned,
+        route,
+        capacity: Number(busCapacity) || 40,
+        status: busStatusInput,
+        isActive: busStatusInput !== 'Idle',
+        busType: busType.trim() || 'Standard Coach',
+      }),
+    });
+
+    await loadOperatorResources();
+
     setBusNumber('');
     setBusRouteInput('');
-    setBusDriverName('');
-    setBusDriverPhone('');
+    setBusType('');
     setFocusedBusNumber(cleaned);
-    showToast(hi ? `बस ${cleaned} सफलतापूर्वक जोड़ी गई।` : `Bus ${cleaned} registered successfully.`);
-  };
 
-  const handleToggleBusStatus = (busNum: string, nextStatus: 'On Trip' | 'Idle' | 'Delayed') => {
-    const updatedBuses = operatorData.buses.map((b) =>
-      b.number === busNum
-        ? { ...b, status: nextStatus, isActive: nextStatus !== 'Idle' }
-        : b
+    showToast(
+      hi
+        ? `बस ${cleaned} सफलतापूर्वक पंजीकृत हुई।`
+        : `Bus ${cleaned} registered successfully.`
     );
-    const next = pushActivity(
-      { ...operatorData, buses: updatedBuses },
-      `Bus ${busNum} status updated to ${nextStatus}`,
-      `बस ${busNum} की स्थिति ${nextStatus} की गई`,
-      nextStatus === 'On Trip' ? 'trip' : 'idle'
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to register bus.',
+      'error'
     );
-    saveOperatorData(next);
-    showToast(`${busNum} → ${nextStatus}`);
-  };
+  } finally {
+    setApiLoading(false);
+  }
+};
 
-  const handleDeleteBus = (busNum: string) => {
-    const next = {
-      ...operatorData,
-      buses: operatorData.buses.filter((b) => b.number !== busNum),
-      schedules: operatorData.schedules.filter((s) => s.busNumber !== busNum),
-    };
-    saveOperatorData(next);
-    showToast(hi ? `बस ${busNum} हटाई गई।` : `Bus ${busNum} removed.`);
-  };
+  const handleToggleBusStatus = async (
+  busNum: string,
+  nextStatus: 'On Trip' | 'Idle' | 'Delayed'
+) => {
+  try {
+    setApiLoading(true);
 
-  const handleAddDriver = (e: React.FormEvent) => {
-    e.preventDefault();
-    const digits = driverPhone.replace(/\D/g, '');
-    if (!driverName.trim() || digits.length < 8 || !driverLicense.trim()) {
-      showToast(hi ? 'चालक का पूरा विवरण भरें।' : 'Please enter complete driver details.', 'error');
-      return;
-    }
-    const nextDrivers = [
-      ...operatorData.drivers,
+    await operatorApi(
+      `/api/operator/buses/${encodeURIComponent(busNum)}`,
       {
-        name: driverName.trim(),
-        phone: driverPhone.trim(),
-        phoneDigits: digits,
-        license: driverLicense.trim(),
-        assignedBusNumber: driverBusAssign || undefined,
-      },
-    ];
-    const nextBuses = driverBusAssign
-      ? operatorData.buses.map((b) =>
-          b.number === driverBusAssign
-            ? { ...b, driverName: driverName.trim(), driverPhone: driverPhone.trim() }
-            : b
-        )
-      : operatorData.buses;
-
-    const next = pushActivity(
-      { ...operatorData, drivers: nextDrivers, buses: nextBuses },
-      `Driver ${driverName.trim()} added${driverBusAssign ? ` to ${driverBusAssign}` : ''}`,
-      `चालक ${driverName.trim()} को जोड़ा गया`,
-      'register'
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: nextStatus,
+          isActive: nextStatus !== 'Idle',
+        }),
+      }
     );
-    saveOperatorData(next);
-    setDriverName('');
-    setDriverPhone('');
-    setDriverLicense('');
+
+    await loadOperatorResources();
+
+    showToast(`${busNum} → ${nextStatus}`);
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to update bus status.',
+      'error'
+    );
+  } finally {
+    setApiLoading(false);
+  }
+};
+
+  const handleDeleteBus = async (busNum: string) => {
+  const confirmed = window.confirm(
+    `Are you sure you want to delete bus ${busNum}?`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setApiLoading(true);
+
+    await operatorApi(
+      `/api/operator/buses/${encodeURIComponent(busNum)}`,
+      {
+        method: 'DELETE',
+      }
+    );
+
+    await loadOperatorResources();
+
+    showToast(
+      hi ? `बस ${busNum} हटाई गई।` : `Bus ${busNum} removed.`
+    );
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to delete bus.',
+      'error'
+    );
+  } finally {
+    setApiLoading(false);
+  }
+};
+
+  const handleAddDriver = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  if (!selectedDriverUid || !driverBusAssign) {
+    showToast(
+      hi
+        ? 'कृपया स्वीकृत चालक और बस चुनें।'
+        : 'Please select an approved driver and a bus.',
+      'error'
+    );
+    return;
+  }
+
+  try {
+    await operatorApi<{ success: boolean; message?: string }>(
+      `/api/operator/buses/${encodeURIComponent(driverBusAssign)}/assign`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ driverUid: selectedDriverUid }),
+      }
+    );
+
+    await loadOperatorResources();
+
+    setSelectedDriverUid('');
     setDriverBusAssign('');
-    showToast(hi ? 'चालक रोस्टर में जोड़ा गया।' : 'Driver added to roster.');
-  };
+
+    showToast(
+      hi ? 'चालक सफलतापूर्वक असाइन किया गया।' : 'Driver assigned successfully.'
+    );
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to assign driver.',
+      'error'
+    );
+  }
+};
+const handleUnassignDriver = async (busNum: string) => {
+  try {
+    await operatorApi(
+      `/api/operator/buses/${encodeURIComponent(busNum)}/assign`,
+      {
+        method: 'DELETE',
+      }
+    );
+
+    await loadOperatorResources();
+
+    showToast(`Driver unassigned from ${busNum}.`);
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? error.message
+        : 'Unable to unassign driver.',
+      'error'
+    );
+  }
+};
 
   const handleAddRoute = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1547,114 +1710,123 @@ export const OperatorDashboard: React.FC = () => {
                   </button>
                 </form>
 
-                {/* Add Driver Form */}
-                <form
-                  onSubmit={handleAddDriver}
-                  className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
-                >
-                  <div className="flex items-center gap-2">
-                    <UserPlus className="w-5 h-5 text-emerald-600" />
-                    <h2 className="text-lg font-bold text-[#092766] dark:text-white">
-                      {hi ? 'चालक जोड़ें और असाइन करें' : 'Add & Assign Driver'}
-                    </h2>
-                  </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {hi ? 'पूरा नाम' : 'Driver Full Name'}
-                      </span>
-                      <input
-                        type="text"
-                        required
-                        value={driverName}
-                        onChange={(e) => setDriverName(e.target.value)}
-                        placeholder="e.g. Rajesh Kumar"
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {hi ? 'मोबाइल नंबर' : 'Phone Number'}
-                      </span>
-                      <input
-                        type="tel"
-                        required
-                        value={driverPhone}
-                        onChange={(e) => setDriverPhone(e.target.value)}
-                        placeholder="e.g. 9876543210"
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular text-slate-900 dark:text-white"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {hi ? 'लाइसेंस नंबर' : 'Driving License'}
-                      </span>
-                      <input
-                        type="text"
-                        required
-                        value={driverLicense}
-                        onChange={(e) => setDriverLicense(e.target.value)}
-                        placeholder="e.g. JH01-2020-0045"
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono-tabular text-slate-900 dark:text-white"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {hi ? 'बस असाइन करें' : 'Assign Bus'}
-                      </span>
-                      <select
-                        value={driverBusAssign}
-                        onChange={(e) => setDriverBusAssign(e.target.value)}
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
-                      >
-                        <option value="">{hi ? '-- वैकल्पिक --' : '-- Optional --'}</option>
-                        {operatorData.buses.map((b) => (
-                          <option key={b.number} value={b.number}>
-                            {b.number} ({b.route})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
+{/* Add Driver Form */}
+<form
+  onSubmit={handleAddDriver}
+  className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
+>
+  <div className="flex items-center gap-2">
+    <UserPlus className="w-5 h-5 text-emerald-600" />
+    <h2 className="text-lg font-bold text-[#092766] dark:text-white">
+      {hi ? 'स्वीकृत चालक असाइन करें' : 'Assign Approved Driver'}
+    </h2>
+  </div>
 
-                  <button
-                    type="submit"
-                    className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>{hi ? 'चालक जोड़ें' : 'Add Driver to Roster'}</span>
-                  </button>
+  <div className="grid sm:grid-cols-2 gap-3">
+    <label className="block space-y-1">
+      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+        {hi ? 'स्वीकृत चालक चुनें' : 'Select Approved Driver'}
+      </span>
 
-                  {operatorData.drivers.length > 0 && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-36 overflow-y-auto">
-                      {operatorData.drivers.map((d) => (
-                        <div
-                          key={d.phoneDigits}
-                          className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60"
-                        >
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {d.name} · <span className="font-mono-tabular text-slate-500">{d.phone}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveOperatorData({
-                                ...operatorData,
-                                drivers: operatorData.drivers.filter((x) => x.phoneDigits !== d.phoneDigits),
-                              })
-                            }
-                            className="text-rose-600 hover:text-rose-700"
-                            aria-label="Remove driver"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </form>
-              </div>
+      <select
+        value={selectedDriverUid}
+        onChange={(e) => setSelectedDriverUid(e.target.value)}
+        required
+        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+      >
+        <option value="">
+          {hi ? '-- चालक चुनें --' : '-- Select approved driver --'}
+        </option>
+
+        {approvedDrivers
+          .filter((driver) => !driver.assignedBusId)
+          .map((driver) => (
+            <option key={driver.uid} value={driver.uid}>
+              {driver.name} ({driver.phone || driver.email})
+            </option>
+          ))}
+      </select>
+    </label>
+
+    <label className="block space-y-1">
+      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+        {hi ? 'बस असाइन करें' : 'Assign Bus'}
+      </span>
+
+      <select
+        value={driverBusAssign}
+        onChange={(e) => setDriverBusAssign(e.target.value)}
+        required
+        className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+      >
+        <option value="">
+          {hi ? '-- बस चुनें --' : '-- Select bus --'}
+        </option>
+
+        {operatorData.buses.map((b) => (
+          <option key={b.number} value={b.number}>
+            {b.number} ({b.route})
+          </option>
+        ))}
+      </select>
+    </label>
+  </div>
+
+  <button
+    type="submit"
+    disabled={apiLoading || approvedDrivers.filter((d) => !d.assignedBusId).length === 0 || operatorData.buses.length === 0}
+    className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+  >
+    <UserPlus className="w-4 h-4" />
+    <span>
+      {apiLoading
+        ? (hi ? 'लोड हो रहा है...' : 'Loading...')
+        : (hi ? 'चालक असाइन करें' : 'Assign Driver')}
+    </span>
+  </button>
+
+  {/* Approved Driver List */}
+  {approvedDrivers.length > 0 && (
+    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 max-h-48 overflow-y-auto">
+      <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">
+        {hi ? 'कंपनी के स्वीकृत चालक' : 'Company Approved Drivers'}
+      </h3>
+
+      {approvedDrivers.map((driver) => (
+        <div
+          key={driver.uid}
+          className="flex items-center justify-between gap-2 text-xs py-2 px-3 rounded-lg bg-slate-50 dark:bg-slate-800/60"
+        >
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-800 dark:text-slate-200">
+              {driver.name}
+            </p>
+            <p className="text-slate-500 truncate">
+              {driver.phone || driver.email}
+            </p>
+            <p className="text-slate-500">
+              {driver.assignedBusId
+                ? `Assigned: ${driver.assignedBusId}`
+                : 'Unassigned'}
+            </p>
+          </div>
+
+          {driver.assignedBusId && (
+            <button
+              type="button"
+              onClick={() => handleUnassignDriver(driver.assignedBusId!)}
+              className="shrink-0 text-rose-600 hover:text-rose-700 font-semibold"
+            >
+              {hi ? 'हटाएं' : 'Unassign'}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )}
+</form>
+</div>
 
               {/* Complete Registered Fleet Table */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">

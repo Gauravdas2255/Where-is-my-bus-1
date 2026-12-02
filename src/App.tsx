@@ -10,14 +10,30 @@ import { WorkspacePage } from './components/WorkspacePage';
 import { AppProvider, useApp } from './context/AppContext';
 
 const AppShell: React.FC = () => {
-  const { activePage, account, isSiteMaximized } = useApp();
+  const { activePage, account, isSiteMaximized, authLoading } = useApp();
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
-  useEffect(() => {
+useEffect(() => {
     const handleQuota = () => setQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', handleQuota);
     return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
   }, []);
+
+  if (authLoading) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950">
+      <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+
+      <p className="mt-4 text-sm font-semibold text-slate-600 dark:text-slate-300">
+        Verifying your session...
+      </p>
+
+      <p className="mt-1 text-xs text-slate-400">
+        Please wait
+      </p>
+    </div>
+  );
+}
 
   const isFullscreenMap = activePage === 'map' && Boolean(account);
   const isRoleDashboard =

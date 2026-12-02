@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { auth } from '../firebase';
 import {
   APIProvider,
   APILoadingStatus,
@@ -31,11 +32,49 @@ const GOOGLE_MAPS_API_KEY =
   import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
   (typeof process !== 'undefined' ? process.env?.GOOGLE_MAPS_API_KEY : '') ||
   '';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000';
 
+async function fetchPassengerLiveTrips(): Promise<PassengerLiveTrip[]> {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Please log in to view live buses.');
+  }
+
+  const token = await user.getIdToken();
+
+  const response = await fetch(`${API_BASE_URL}/api/passenger/live-trips`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Live trips request failed (${response.status}).`);
+  }
+
+  return Array.isArray(data.trips) ? data.trips : [];
+}
 interface LatLngPoint {
   lat: number;
   lng: number;
 }
+type PassengerLiveTrip = {
+  busId: string;
+  busNumber: string;
+  route: string;
+  lat: number;
+  lng: number;
+  speed: number | null;
+  heading: number | null;
+  isActive: true;
+  startedAt: number | null;
+  updatedAt: number;
+};
 
 interface CameraCommand {
   type: 'fitAll' | 'panToUser' | 'zoomIn' | 'zoomOut';
@@ -50,6 +89,7 @@ interface TransitMapCanvasProps {
   cityStops: StopLocation[];
   cityRoutes: BusRoute[];
   cityBuses: SimulatedBus[];
+  liveTrips: PassengerLiveTrip[];
   routesById: Record<string, BusRoute>;
   selectedRouteId: string | null;
   selectedStopId: string | null;
@@ -185,6 +225,7 @@ const TransitMapCanvas: React.FC<TransitMapCanvasProps> = ({
   cityStops,
   cityRoutes,
   cityBuses,
+  liveTrips,
   routesById,
   selectedRouteId,
   selectedStopId,
@@ -365,6 +406,36 @@ const TransitMapCanvas: React.FC<TransitMapCanvasProps> = ({
           </AdvancedMarker>
         );
       })}
+            {/* Real Fleet Buses - Passenger Live GPS */}
+      {liveTrips.map((trip) => (
+        <AdvancedMarker
+          key={`fleet-live-${trip.busId}`}
+          position={{ lat: trip.lat, lng: trip.lng }}
+          zIndex={1100}
+          anchorLeft="-50%"
+          anchorTop="-50%"
+          title={`Live Bus: ${trip.busNumber} | Route: ${trip.route || 'Not specified'}`}
+        >
+          <div className="relative flex flex-col items-center cursor-pointer select-none">
+            <div
+              className="w-10 h-10 rounded-full bg-green-600 border-[3px] border-white shadow-lg flex items-center justify-center"
+              style={{
+                transform: `rotate(${Number.isFinite(trip.heading) ? trip.heading : 0}deg)`,
+              }}
+            >
+              <span className="text-xl leading-none">🚌</span>
+            </div>
+
+            <div className="mt-1 px-2 py-1 rounded-md bg-green-700 text-white text-[10px] font-bold whitespace-nowrap shadow-md">
+              {trip.busNumber}
+            </div>
+
+            <div className="mt-0.5 px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 text-slate-800 dark:text-white text-[9px] font-medium whitespace-nowrap shadow">
+              {trip.route || 'Live GPS'}
+            </div>
+          </div>
+        </AdvancedMarker>
+      ))}
 
       {/* Live Moving Bus Advanced Markers */}
       {cityBuses
@@ -509,6 +580,7 @@ interface InteractiveMapProps {
 export const InteractiveMap: React.FC<InteractiveMapProps> = ({ compact = false }) => {
   const {
     theme,
+    account,
     language,
     activePage,
     setActivePage,
@@ -536,7 +608,51 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({ compact = false 
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<LatLngPoint | null>(null);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
+  const [liveTrips, setLiveTrips] = useState<PassengerLiveTrip[]>([]);
   const commandNonceRef = useRef(0);
+
+    useEffect(() => {
+    const canViewLiveTrips =
+      account?.role === 'Passenger' ||
+      account?.role === 'Admin';
+
+    if (!account || !canViewLiveTrips) {
+      setLiveTrips([]);
+      return;
+    }
+
+    let isMounted = true;
+    let requestInFlight = false;
+
+    const loadLiveTrips = async () => {
+      if (requestInFlight) return;
+
+      requestInFlight = true;
+
+      try {
+        const trips = await fetchPassengerLiveTrips();
+
+        if (isMounted) {
+          setLiveTrips(trips);
+        }
+      } catch (error) {
+        console.error('Unable to load passenger live trips:', error);
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    void loadLiveTrips();
+
+    const intervalId = window.setInterval(() => {
+      void loadLiveTrips();
+    }, 3000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [account?.uid, account?.role]);
 
   const cityStops = useMemo(() => stops.filter((s) => s.cityId === cityId), [stops, cityId]);
   const cityRoutes = useMemo(() => routes.filter((r) => r.cityId === cityId), [routes, cityId]);
@@ -629,6 +745,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({ compact = false 
             cityStops={cityStops}
             cityRoutes={cityRoutes}
             cityBuses={cityBuses}
+            liveTrips={liveTrips}
             routesById={routesById}
             selectedRouteId={selectedRouteId}
             selectedStopId={selectedStopId}

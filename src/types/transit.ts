@@ -59,25 +59,28 @@ export interface SimulatedBus {
 }
 
 export interface Account {
+  uid: string;
   name: string;
   email: string;
   phone: string;
   phoneDigits: string;
   role: UserRole;
-  passwordHash: string;
   companyName?: string;
 }
 
 export interface OperatorBus {
+  id?: string;
   number: string;
   route: string;
   capacity: number;
   isActive: boolean;
+  driverUid?: string;
   driverName?: string;
   driverPhone?: string;
   status?: 'On Trip' | 'Idle' | 'Delayed' | 'Maintenance';
   busType?: string;
 }
+
 
 export interface OperatorDriver {
   name: string;
