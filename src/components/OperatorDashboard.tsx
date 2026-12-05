@@ -28,7 +28,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { createStarterOperatorData, useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
 import {
   OperatorActivity,
   OperatorBus,
@@ -164,6 +164,7 @@ const [apiLoading, setApiLoading] = useState(false);
   const [routeName, setRouteName] = useState('');
   const [routeOrigin, setRouteOrigin] = useState('');
   const [routeDest, setRouteDest] = useState('');
+  const [routeStopsText, setRouteStopsText] = useState('');
   const [routeStopsCount, setRouteStopsCount] = useState(5);
   const [routeDistanceKm, setRouteDistanceKm] = useState(120);
   const [routeFare, setRouteFare] = useState(180);
@@ -221,18 +222,35 @@ const [apiLoading, setApiLoading] = useState(false);
   };
 
 
-  const loadOperatorResources = async () => {
+ 
+const loadOperatorResources = async () => {
   setApiLoading(true);
 
   try {
-    const [busResult, driverResult] = await Promise.all([
-      operatorApi<{ success: boolean; buses: (OperatorBus & { id: string })[] }>(
-        '/api/operator/buses'
-      ),
-      operatorApi<{ success: boolean; drivers: ApiOperatorDriver[] }>(
-        '/api/operator/drivers'
-      ),
-    ]);
+    const [busResult, driverResult, routeResult, scheduleResult] =
+      await Promise.all([
+        operatorApi<{
+          success: boolean;
+          buses: (OperatorBus & { id: string })[];
+        }>('/api/operator/buses'),
+
+        operatorApi<{
+          success: boolean;
+          drivers: ApiOperatorDriver[];
+        }>('/api/operator/drivers'),
+
+        operatorApi<{
+          success: boolean;
+          routes: (OperatorRoute & { id: string })[];
+        }>('/api/operator/routes'),
+
+        operatorApi<{
+          success: boolean;
+          schedules: (OperatorData['schedules'][number] & {
+            routeId?: string;
+          })[];
+        }>('/api/operator/schedules'),
+      ]);
 
     const mappedBuses: OperatorBus[] = busResult.buses.map((bus) => ({
       ...bus,
@@ -241,13 +259,15 @@ const [apiLoading, setApiLoading] = useState(false);
       driverUid: bus.driverUid || undefined,
     }));
 
-    const mappedDrivers: OperatorDriver[] = driverResult.drivers.map((driver) => ({
-      name: driver.name,
-      phone: driver.phone || '',
-      phoneDigits: (driver.phone || '').replace(/\D/g, ''),
-      license: '',
-      assignedBusNumber: driver.assignedBusId || undefined,
-    }));
+    const mappedDrivers: OperatorDriver[] = driverResult.drivers.map(
+      (driver) => ({
+        name: driver.name,
+        phone: driver.phone || '',
+        phoneDigits: (driver.phone || '').replace(/\D/g, ''),
+        license: '',
+        assignedBusNumber: driver.assignedBusId || undefined,
+      })
+    );
 
     setApprovedDrivers(driverResult.drivers);
 
@@ -255,16 +275,21 @@ const [apiLoading, setApiLoading] = useState(false);
       ...operatorData,
       buses: mappedBuses,
       drivers: mappedDrivers,
+      routes: routeResult.routes,
+      schedules: scheduleResult.schedules,
     });
   } catch (error) {
     showToast(
-      error instanceof Error ? error.message : 'Unable to load company fleet.',
+      error instanceof Error
+        ? error.message
+        : 'Unable to load company resources.',
       'error'
     );
   } finally {
     setApiLoading(false);
   }
 };
+
 
 useEffect(() => {
   if (account?.role === 'Operator') {
@@ -641,46 +666,115 @@ const handleUnassignDriver = async (busNum: string) => {
   }
 };
 
-  const handleAddRoute = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!routeOrigin.trim() || !routeDest.trim()) return;
-    const code = (routeCode.trim() || `OP-${101 + opRoutes.length}`).toUpperCase();
-    const name = routeName.trim() || `${routeOrigin.trim()} → ${routeDest.trim()}`;
-    const newRoute: OperatorRoute = {
-      id: `op-rt-${Date.now().toString(36)}`,
-      code,
-      name,
-      origin: routeOrigin.trim(),
-      destination: routeDest.trim(),
-      stopsCount: Number(routeStopsCount) || 4,
-      distanceKm: Number(routeDistanceKm) || 80,
-      fare: Number(routeFare) || 120,
-      color: routeColor,
-      isActive: true,
-    };
-    const next = pushActivity(
-      { ...operatorData, routes: [newRoute, ...opRoutes] },
-      `Route ${code} (${newRoute.origin} → ${newRoute.destination}) added`,
-      `मार्ग ${code} (${newRoute.origin} → ${newRoute.destination}) जोड़ा गया`,
-      'route'
-    );
-    saveOperatorData(next);
+const handleAddRoute = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  if (!routeOrigin.trim() || !routeDest.trim()) {
+    showToast('Enter route origin and destination.', 'error');
+    return;
+  }
+  const orderedStops = routeStopsText
+  .split(',')
+  .map((stop) => stop.trim())
+  .filter(Boolean);
+
+const normalizeStop = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const normalizedStops = orderedStops.map(normalizeStop);
+
+if (
+  orderedStops.length < 2 ||
+  orderedStops.length > 40 ||
+  new Set(normalizedStops).size !== normalizedStops.length ||
+  normalizedStops[0] !== normalizeStop(routeOrigin) ||
+  normalizedStops[orderedStops.length - 1] !== normalizeStop(routeDest)
+) {
+  showToast(
+    'Enter 2–40 unique stops in order. First must match Origin and last must match Destination.',
+    'error'
+  );
+  return;
+}
+
+  const code = (
+    routeCode.trim() || `OP-${101 + opRoutes.length}`
+  ).toUpperCase();
+
+  const name =
+    routeName.trim() ||
+    `${routeOrigin.trim()} → ${routeDest.trim()}`;
+
+  try {
+    await operatorApi('/api/operator/routes', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: `route-${Date.now()}`,
+        code,
+        name,
+        origin: routeOrigin.trim(),
+        destination: routeDest.trim(),
+        stops: orderedStops,
+        stopsCount: orderedStops.length,
+        distanceKm: Number(routeDistanceKm) || 80,
+        fare: Number(routeFare) || 120,
+        color: routeColor,
+        isActive: true,
+      }),
+    });
+
+    await loadOperatorResources();
+
     setRouteCode('');
     setRouteName('');
     setRouteOrigin('');
+    setRouteStopsText('');
     setRouteDest('');
-    showToast(hi ? 'नया बस मार्ग जोड़ा गया।' : `Route ${code} created.`);
-  };
 
-  const handleAddSchedule = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!schedBus || !schedFrom.trim() || !schedTo.trim() || schedFrom.trim() === schedTo.trim()) {
-      showToast(hi ? 'कृपया मान्य बस और स्टॉप चुनें।' : 'Choose a bus and distinct origin/destination.', 'error');
-      return;
-    }
-    const newSched = {
-      id: `op-sch-${Date.now().toString(36)}`,
+    showToast(`Route ${code} created successfully.`);
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to create route.',
+      'error'
+    );
+  }
+};
+
+
+  
+const handleAddSchedule = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  if (
+    !schedBus ||
+    !schedFrom.trim() ||
+    !schedTo.trim() ||
+    schedFrom.trim() === schedTo.trim()
+  ) {
+    showToast('Choose a bus and distinct origin/destination.', 'error');
+    return;
+  }
+
+  const selectedRoute = opRoutes.find(
+    (route) =>
+      route.isActive &&
+      route.origin.trim().toLowerCase() === schedFrom.trim().toLowerCase() &&
+      route.destination.trim().toLowerCase() === schedTo.trim().toLowerCase()
+  );
+
+  if (!selectedRoute) {
+    showToast(
+      'Create an active route with the same origin and destination first.',
+      'error'
+    );
+    return;
+  }
+
+  try {
+    const scheduleData = {
       busNumber: schedBus,
+      id: `schedule-${Date.now()}`,
+      routeId: selectedRoute.id,
       from: schedFrom.trim(),
       to: schedTo.trim(),
       departure: schedDeparture,
@@ -690,17 +784,26 @@ const handleUnassignDriver = async (busNum: string) => {
       driverPhone: schedDriverPhone.trim(),
       isActive: true,
     };
-    const next = pushActivity(
-      { ...operatorData, schedules: [newSched, ...operatorData.schedules] },
-      `Schedule published for ${schedBus}: ${schedFrom.trim()} → ${schedTo.trim()} (${schedDeparture})`,
-      `${schedBus} की समय-सारणी प्रकाशित: ${schedFrom.trim()} → ${schedTo.trim()}`,
-      'schedule'
-    );
-    saveOperatorData(next);
+
+    await operatorApi('/api/operator/schedules', {
+      method: 'POST',
+      body: JSON.stringify(scheduleData),
+    });
+
+    await loadOperatorResources();
+
     setSchedFrom('');
     setSchedTo('');
-    showToast(hi ? 'समय-सारणी लाइव मैप पर प्रकाशित हुई।' : 'Schedule published onto the Live Map.');
-  };
+
+    showToast('Schedule successfully published.');
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to publish schedule.',
+      'error'
+    );
+  }
+};
+
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -731,14 +834,7 @@ const handleUnassignDriver = async (busNum: string) => {
     });
   };
 
-  const handleLoadSampleFleet = () => {
-    const starter = createStarterOperatorData();
-    saveOperatorData({
-      ...starter,
-      companyName: operatorData.companyName || starter.companyName,
-    });
-    showToast(hi ? 'नमूना फ्लीट डेटा लोड हो गया।' : 'Sample fleet data loaded.');
-  };
+  
 
   const handleExportCsv = () => {
     const headers = ['Bus Number', 'Driver', 'Route', 'Capacity', 'Status'];
@@ -1036,8 +1132,8 @@ const handleUnassignDriver = async (busNum: string) => {
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   {hi
-                    ? 'अपनी पहली बस जोड़ें या डैशबोर्ड आज़माने के लिए नमूना बेड़ा लोड करें।'
-                    : 'Register your first bus or load sample Jharkhand corridor fleet data to explore all dashboard tools.'}
+                    ? 'अपनी पहली बस पंजीकृत करके अपना ऑपरेटर बेड़ा शुरू करें।'
+                    : 'Register your first bus to start managing your operator fleet.'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1047,13 +1143,6 @@ const handleUnassignDriver = async (busNum: string) => {
                   className="px-3.5 py-2 rounded-xl bg-[#1769df] hover:bg-[#1154b8] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   {hi ? '+ पहली बस जोड़ें' : '+ Register First Bus'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLoadSampleFleet}
-                  className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap"
-                >
-                  {hi ? 'नमूना डेटा लोड करें' : 'Load Sample Fleet'}
                 </button>
               </div>
             </div>
@@ -2002,7 +2091,24 @@ const handleUnassignDriver = async (busNum: string) => {
                     />
                   </label>
                 </div>
+                  <label className="block space-y-1">
+  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+    Ordered Route Stops
+  </span>
 
+  <textarea
+    required
+    rows={3}
+    value={routeStopsText}
+    onChange={(e) => setRouteStopsText(e.target.value)}
+    placeholder="Enter actual stops separated by commas, in travel order"
+    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+  />
+
+  <span className="text-[11px] text-slate-500">
+    First stop must match Origin; last stop must match Destination.
+  </span>
+</label>
                 <div className="grid grid-cols-3 gap-3">
                   <label className="block space-y-1">
                     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Stops</span>
@@ -2087,39 +2193,79 @@ const handleUnassignDriver = async (busNum: string) => {
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveOperatorData({
-                                ...operatorData,
-                                routes: opRoutes.map((r) =>
-                                  r.id === rt.id ? { ...r, isActive: !r.isActive } : r
-                                ),
-                              })
-                            }
-                            className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                              rt.isActive
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            {rt.isActive ? 'Active' : 'Paused'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveOperatorData({
-                                ...operatorData,
-                                routes: opRoutes.filter((r) => r.id !== rt.id),
-                              })
-                            }
-                            className="text-rose-600 dark:text-rose-400"
-                            aria-label="Delete route"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        
+<div className="flex items-center gap-3">
+  <button
+    type="button"
+    onClick={async () => {
+      try {
+        await operatorApi(
+          `/api/operator/routes/${encodeURIComponent(rt.id)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ isActive: !rt.isActive }),
+          }
+        );
+
+        await loadOperatorResources();
+        showToast(
+          `Route ${rt.code} ${rt.isActive ? 'paused' : 'activated'}.`
+        );
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : 'Unable to update route status.',
+          'error'
+        );
+      }
+    }}
+    disabled={apiLoading}
+    className={`px-2.5 py-1 rounded-lg border font-semibold ${
+      rt.isActive
+        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
+        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+    }`}
+  >
+    {rt.isActive ? 'Active' : 'Paused'}
+  </button>
+
+  <button
+    type="button"
+    onClick={async () => {
+      if (
+        !window.confirm(
+          `Delete route ${rt.code} (${rt.origin} → ${rt.destination})?`
+        )
+      ) {
+        return;
+      }
+
+      try {
+        await operatorApi(
+          `/api/operator/routes/${encodeURIComponent(rt.id)}`,
+          { method: 'DELETE' }
+        );
+
+        await loadOperatorResources();
+        showToast(`Route ${rt.code} deleted successfully.`);
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : 'Unable to delete route.',
+          'error'
+        );
+      }
+    }}
+    disabled={apiLoading}
+    className="text-rose-600 dark:text-rose-400 disabled:opacity-50"
+    aria-label={`Delete route ${rt.code}`}
+  >
+    <Trash2 className="w-4 h-4" />
+  </button>
+</div>
+
                       </div>
                     ))
                   )}
@@ -2262,14 +2408,25 @@ const handleUnassignDriver = async (busNum: string) => {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              saveOperatorData({
-                                ...operatorData,
-                                schedules: operatorData.schedules.map((item) =>
-                                  item.id === s.id ? { ...item, isActive: !item.isActive } : item
-                                ),
-                              })
-                            }
+                           onClick={async () => {
+  try {
+    await operatorApi(
+      `/api/operator/schedules/${encodeURIComponent(s.id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: !s.isActive }),
+      }
+    );
+
+    await loadOperatorResources();
+    showToast(`Schedule for ${s.busNumber} updated.`);
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to update schedule.',
+      'error'
+    );
+  }
+}}
                             className={`px-2.5 py-1 rounded-lg border font-semibold ${
                               s.isActive
                                 ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
@@ -2280,12 +2437,24 @@ const handleUnassignDriver = async (busNum: string) => {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              saveOperatorData({
-                                ...operatorData,
-                                schedules: operatorData.schedules.filter((item) => item.id !== s.id),
-                              })
-                            }
+                           onClick={async () => {
+  if (!window.confirm(`Delete schedule for ${s.busNumber}?`)) return;
+
+  try {
+    await operatorApi(
+      `/api/operator/schedules/${encodeURIComponent(s.id)}`,
+      { method: 'DELETE' }
+    );
+
+    await loadOperatorResources();
+    showToast(`Schedule for ${s.busNumber} deleted.`);
+  } catch (error) {
+    showToast(
+      error instanceof Error ? error.message : 'Unable to delete schedule.',
+      'error'
+    );
+  }
+}}
                             className="text-rose-600 dark:text-rose-400"
                             aria-label="Remove schedule"
                           >
@@ -2596,7 +2765,7 @@ const handleUnassignDriver = async (busNum: string) => {
                     required
                     value={companyInput}
                     onChange={(e) => setCompanyInput(e.target.value)}
-                    placeholder="Jharkhand Express Fleet"
+                    placeholder="Enter your registered company name"
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                   />
                 </label>
@@ -2662,13 +2831,6 @@ const handleUnassignDriver = async (busNum: string) => {
                   className="px-5 py-2.5 rounded-xl bg-[#1769df] hover:bg-[#1154b8] text-white text-xs font-bold transition-colors"
                 >
                   {hi ? 'सेटिंग्स सहेजें' : 'Save Settings'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLoadSampleFleet}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  {hi ? 'नमूना बेड़ा रीसेट/लोड करें' : 'Load / Reset Sample Fleet'}
                 </button>
               </div>
             </form>

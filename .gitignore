@@ -18,3 +18,4 @@ package-lock.json.backup
 .secrets/
 serviceAccountKey.json
 *firebase-adminsdk*.json
+server/secrets/

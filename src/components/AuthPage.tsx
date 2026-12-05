@@ -89,7 +89,7 @@ const [driverCompaniesError, setDriverCompaniesError] = useState('');
     }
   }, [authRole]);
   React.useEffect(() => {
-  if (role !== 'Driver') return;
+  if (role !== 'Driver' && role !== 'Conductor') return;
 
   const controller = new AbortController();
 
@@ -277,7 +277,7 @@ const handleSignup = async (e: React.FormEvent) => {
 }
 
  if (
-  role === 'Driver' &&
+  (role === 'Driver' || role === 'Conductor') &&
   !driverCompanies.some(
     (company) => company.companyId === driverCompanyId
   )
@@ -310,7 +310,7 @@ const handleSignup = async (e: React.FormEvent) => {
       role,
       status: accountStatus,
       createdAt: serverTimestamp(),
-     ...(role === 'Driver'
+     ...(['Driver', 'Conductor'].includes(role)
   ? {
       companyId: driverCompanyId,
       companyName: driverCompanies.find(
@@ -787,8 +787,8 @@ const handleSignup = async (e: React.FormEvent) => {
     Account Type
   </span>
 
-  <div className="grid grid-cols-3 gap-2">
-    {(['Passenger', 'Driver', 'Operator'] as UserRole[]).map((r) => (
+  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    {(['Passenger', 'Driver', 'Conductor', 'Operator'] as UserRole[]).map((r) => (
       <button
         key={r}
         type="button"
@@ -805,7 +805,7 @@ const handleSignup = async (e: React.FormEvent) => {
   </div>
 </div>
 
-{role === 'Driver' && (
+{(role === 'Driver' || role === 'Conductor') && (
   <label className="block space-y-1">
     <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
       Select Company / Owner Name

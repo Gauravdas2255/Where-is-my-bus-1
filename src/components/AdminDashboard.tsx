@@ -76,6 +76,21 @@ interface FirebasePendingUser {
   createdAt: string | null;
 }
 
+type DriverPermission = 'startTrips' | 'endTrips' | 'shareLiveGps';
+type OperatorPermission = 'manageBuses' | 'manageRoutes' | 'assignDrivers';
+
+interface FirebaseApprovedUser {
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'Driver' | 'Operator';
+  companyName: string;
+  assignedBusId: string;
+  permissions: Partial<
+    Record<DriverPermission | OperatorPermission, boolean>
+  >;
+}
 interface AdminPassenger {
   id: string;
   name: string;
@@ -231,492 +246,6 @@ function formatClock(date: Date): string {
   return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 }
 
-function createStarterAdminData(): AdminStoreData {
-  const now = Date.now();
-  return {
-    passengers: [
-      {
-        id: 'pas-1',
-        name: 'Ananya Verma',
-        email: 'ananya.verma@mail.in',
-        phone: '+91 98351 22410',
-        city: 'Ranchi',
-        tripsCount: 38,
-        joinedDate: '12 Jan 2025',
-        status: 'Active',
-      },
-      {
-        id: 'pas-2',
-        name: 'Prashant Tirkey',
-        email: 'prashant.t@mail.in',
-        phone: '+91 94311 55209',
-        city: 'Dhanbad',
-        tripsCount: 24,
-        joinedDate: '03 Feb 2025',
-        status: 'Active',
-      },
-      {
-        id: 'pas-3',
-        name: 'Meera Kumari',
-        email: 'meera.kumari@mail.in',
-        phone: '+91 91234 78901',
-        city: 'Bokaro',
-        tripsCount: 19,
-        joinedDate: '19 Feb 2025',
-        status: 'Active',
-      },
-      {
-        id: 'pas-4',
-        name: 'Deepak Mahato',
-        email: 'deepak.m@mail.in',
-        phone: '+91 99051 64321',
-        city: 'Jamshedpur',
-        tripsCount: 42,
-        joinedDate: '28 Dec 2024',
-        status: 'Active',
-      },
-      {
-        id: 'pas-5',
-        name: 'Neha Singh',
-        email: 'neha.singh@mail.in',
-        phone: '+91 97081 31245',
-        city: 'Hazaribagh',
-        tripsCount: 7,
-        joinedDate: '10 Apr 2025',
-        status: 'Suspended',
-      },
-    ],
-    busOwners: [
-      {
-        id: 'own-1',
-        companyName: 'Jharkhand Express Fleet',
-        ownerName: 'Rameshwar Prasad',
-        email: 'operator@whereismybus.in',
-        phone: '+91 98350 40112',
-        city: 'Ranchi',
-        fleetSize: 12,
-        status: 'Approved',
-        joinedDate: '15 Nov 2024',
-      },
-      {
-        id: 'own-2',
-        companyName: 'Star Travels',
-        ownerName: 'Vikramjit Sinha',
-        email: 'dispatch@startravels.in',
-        phone: '+91 94312 67890',
-        city: 'Dhanbad',
-        fleetSize: 9,
-        status: 'Approved',
-        joinedDate: '05 Jan 2025',
-      },
-      {
-        id: 'own-3',
-        companyName: 'Fast Travels',
-        ownerName: 'Arvind Tiwari',
-        email: 'ops@fasttravels.in',
-        phone: '+91 91990 11234',
-        city: 'Bokaro',
-        fleetSize: 6,
-        status: 'Pending',
-        joinedDate: '27 Apr 2025',
-      },
-      {
-        id: 'own-4',
-        companyName: 'Chotanagpur Coach Lines',
-        ownerName: 'Sandeep Oraon',
-        email: 'contact@cclcoach.in',
-        phone: '+91 98355 90123',
-        city: 'Jamshedpur',
-        fleetSize: 8,
-        status: 'Approved',
-        joinedDate: '18 Feb 2025',
-      },
-    ],
-    buses: [
-      {
-        number: 'JH-01-PA-7421',
-        driverName: 'Rohit Kumar',
-        driverPhone: '+91 98765 11221',
-        route: 'Ranchi → Dhanbad',
-        ownerCompany: 'Jharkhand Express Fleet',
-        capacity: 45,
-        busType: 'AC Sleeper Coach',
-        status: 'On Trip',
-      },
-      {
-        number: 'JH-05-BS-1187',
-        driverName: 'Amit Singh',
-        driverPhone: '+91 98765 11222',
-        route: 'Ranchi → Patna',
-        ownerCompany: 'Star Travels',
-        capacity: 50,
-        busType: 'Volvo B9R Express',
-        status: 'On Trip',
-      },
-      {
-        number: 'BR-01-CT-6699',
-        driverName: 'Suresh Yadav',
-        driverPhone: '+91 98765 11223',
-        route: 'Ranchi → Hazaribagh',
-        ownerCompany: 'Chotanagpur Coach Lines',
-        capacity: 40,
-        busType: 'Non-AC Deluxe',
-        status: 'Idle',
-      },
-      {
-        number: 'JH-01-XY-3021',
-        driverName: 'Manoj Kumar',
-        driverPhone: '+91 98765 11224',
-        route: 'Ranchi → Bokaro',
-        ownerCompany: 'Jharkhand Express Fleet',
-        capacity: 42,
-        busType: 'AC Semi-Sleeper',
-        status: 'On Trip',
-      },
-      {
-        number: 'BR-05-RT-7765',
-        driverName: 'Vikash Sharma',
-        driverPhone: '+91 98765 11225',
-        route: 'Ranchi → Giridih',
-        ownerCompany: 'Fast Travels',
-        capacity: 38,
-        busType: 'Intercity Express',
-        status: 'Idle',
-      },
-    ],
-    routes: [
-      {
-        id: 'adm-rt-1',
-        code: 'JH-101',
-        name: 'Ranchi → Dhanbad Express',
-        origin: 'Ranchi',
-        destination: 'Dhanbad',
-        distanceKm: 152,
-        stopsCount: 6,
-        fare: 240,
-        isActive: true,
-      },
-      {
-        id: 'adm-rt-2',
-        code: 'JH-102',
-        name: 'Ranchi → Patna Intercity',
-        origin: 'Ranchi',
-        destination: 'Patna',
-        distanceKm: 325,
-        stopsCount: 9,
-        fare: 480,
-        isActive: true,
-      },
-      {
-        id: 'adm-rt-3',
-        code: 'JH-103',
-        name: 'Ranchi → Hazaribagh Highway',
-        origin: 'Ranchi',
-        destination: 'Hazaribagh',
-        distanceKm: 93,
-        stopsCount: 4,
-        fare: 150,
-        isActive: true,
-      },
-      {
-        id: 'adm-rt-4',
-        code: 'JH-104',
-        name: 'Ranchi → Bokaro Steel Link',
-        origin: 'Ranchi',
-        destination: 'Bokaro',
-        distanceKm: 112,
-        stopsCount: 5,
-        fare: 180,
-        isActive: true,
-      },
-      {
-        id: 'adm-rt-5',
-        code: 'JH-105',
-        name: 'Ranchi → Giridih Corridor',
-        origin: 'Ranchi',
-        destination: 'Giridih',
-        distanceKm: 185,
-        stopsCount: 7,
-        fare: 290,
-        isActive: true,
-      },
-    ],
-    drivers: [
-      {
-        id: 'drv-1',
-        name: 'Rohit Kumar',
-        phone: '+91 98765 11221',
-        license: 'JH01-2019-4410',
-        assignedBus: 'JH-01-PA-7421',
-        experienceYrs: 8,
-        status: 'On Duty',
-      },
-      {
-        id: 'drv-2',
-        name: 'Amit Singh',
-        phone: '+91 98765 11222',
-        license: 'JH05-2018-8821',
-        assignedBus: 'JH-05-BS-1187',
-        experienceYrs: 10,
-        status: 'On Duty',
-      },
-      {
-        id: 'drv-3',
-        name: 'Suresh Yadav',
-        phone: '+91 98765 11223',
-        license: 'JH01-2020-1190',
-        assignedBus: 'BR-01-CT-6699',
-        experienceYrs: 6,
-        status: 'Verified',
-      },
-      {
-        id: 'drv-4',
-        name: 'Manoj Kumar',
-        phone: '+91 98765 11224',
-        license: 'JH01-2017-5532',
-        assignedBus: 'JH-01-XY-3021',
-        experienceYrs: 11,
-        status: 'On Duty',
-      },
-      {
-        id: 'drv-5',
-        name: 'Vikash Sharma',
-        phone: '+91 98765 11225',
-        license: 'JH05-2021-3349',
-        assignedBus: 'BR-05-RT-7765',
-        experienceYrs: 5,
-        status: 'Off Duty',
-      },
-    ],
-    conductors: [
-      {
-        id: 'con-1',
-        name: 'Ramesh Mahto',
-        phone: '+91 98350 11442',
-        assignedBus: 'JH-01-PA-7421',
-        shift: 'Morning',
-        handoverReady: true,
-      },
-      {
-        id: 'con-2',
-        name: 'Sunil Paswan',
-        phone: '+91 94315 22310',
-        assignedBus: 'JH-05-BS-1187',
-        shift: 'Morning',
-        handoverReady: true,
-      },
-      {
-        id: 'con-3',
-        name: 'Kailash Oraon',
-        phone: '+91 99341 88760',
-        assignedBus: 'JH-01-XY-3021',
-        shift: 'Evening',
-        handoverReady: true,
-      },
-      {
-        id: 'con-4',
-        name: 'Birendra Saw',
-        phone: '+91 97092 45120',
-        assignedBus: 'BR-01-CT-6699',
-        shift: 'Evening',
-        handoverReady: false,
-      },
-    ],
-    complaints: [
-      {
-        id: 'cmp-1',
-        passengerName: 'Ananya Verma',
-        busNumber: 'JH-01-XY-3021',
-        category: 'Delay',
-        subject: 'Bus running 15 mins behind schedule at Ramgarh',
-        description: 'ETA jumped by 15 minutes near Ramgarh bypass without alert.',
-        createdAt: '09:40 AM',
-        status: 'Open',
-      },
-      {
-        id: 'cmp-2',
-        passengerName: 'Prashant Tirkey',
-        busNumber: 'BR-01-CT-6699',
-        category: 'Location',
-        subject: 'GPS ping paused at Hazaribagh stand',
-        description: 'Live location marker stayed idle for 25 minutes before departure.',
-        createdAt: '09:15 AM',
-        status: 'Open',
-      },
-      {
-        id: 'cmp-3',
-        passengerName: 'Meera Kumari',
-        busNumber: 'JH-05-BS-1187',
-        category: 'Staff Behavior',
-        subject: 'Luggage tag verification requested at Patna counter',
-        description: 'Requesting clearer luggage receipt numbering for intercity coaches.',
-        createdAt: 'Yesterday',
-        status: 'In Review',
-      },
-    ],
-    notifications: [
-      {
-        id: 'not-1',
-        title: 'Bus JH-01-XY-3021 running 15 mins late.',
-        titleHi: 'बस JH-01-XY-3021 15 मिनट देरी से चल रही है।',
-        timeLabel: '10:10 AM',
-        severity: 'warning',
-        read: false,
-      },
-      {
-        id: 'not-2',
-        title: 'Bus BR-01-CT-6699 location not updated.',
-        titleHi: 'बस BR-01-CT-6699 की लोकेशन अपडेट नहीं हुई है।',
-        timeLabel: '09:45 AM',
-        severity: 'info',
-        read: false,
-      },
-      {
-        id: 'not-3',
-        title: 'New operator registration: Fast Travels',
-        titleHi: 'नया ऑपरेटर पंजीकरण: Fast Travels',
-        timeLabel: '09:20 AM',
-        severity: 'success',
-        read: false,
-      },
-    ],
-    schedules: [
-      {
-        id: 'sch-1',
-        busNumber: 'JH-01-PA-7421',
-        from: 'Ranchi',
-        to: 'Dhanbad',
-        departure: '06:30',
-        arrival: '10:15',
-        frequencyMin: 60,
-        isActive: true,
-      },
-      {
-        id: 'sch-2',
-        busNumber: 'JH-05-BS-1187',
-        from: 'Ranchi',
-        to: 'Patna',
-        departure: '07:00',
-        arrival: '14:30',
-        frequencyMin: 120,
-        isActive: true,
-      },
-      {
-        id: 'sch-3',
-        busNumber: 'BR-01-CT-6699',
-        from: 'Ranchi',
-        to: 'Hazaribagh',
-        departure: '08:15',
-        arrival: '10:45',
-        frequencyMin: 45,
-        isActive: true,
-      },
-      {
-        id: 'sch-4',
-        busNumber: 'JH-01-XY-3021',
-        from: 'Ranchi',
-        to: 'Bokaro',
-        departure: '09:00',
-        arrival: '11:30',
-        frequencyMin: 60,
-        isActive: true,
-      },
-    ],
-    tripHistory: [
-      {
-        id: 'trp-1',
-        busNumber: 'JH-01-PA-7421',
-        route: 'Ranchi → Dhanbad',
-        driverName: 'Rohit Kumar',
-        date: '28 Apr 2025',
-        durationLabel: 'Ongoing (2h 15m)',
-        passengers: 41,
-        status: 'Ongoing',
-      },
-      {
-        id: 'trp-2',
-        busNumber: 'JH-05-BS-1187',
-        route: 'Ranchi → Patna',
-        driverName: 'Amit Singh',
-        date: '28 Apr 2025',
-        durationLabel: 'Ongoing (3h 20m)',
-        passengers: 46,
-        status: 'Ongoing',
-      },
-      {
-        id: 'trp-3',
-        busNumber: 'JH-01-XY-3021',
-        route: 'Ranchi → Bokaro',
-        driverName: 'Manoj Kumar',
-        date: '28 Apr 2025',
-        durationLabel: '2h 45m (+15m)',
-        passengers: 39,
-        status: 'Delayed',
-      },
-      {
-        id: 'trp-4',
-        busNumber: 'BR-01-CT-6699',
-        route: 'Ranchi → Hazaribagh',
-        driverName: 'Suresh Yadav',
-        date: '27 Apr 2025',
-        durationLabel: '2h 20m',
-        passengers: 37,
-        status: 'Completed',
-      },
-      {
-        id: 'trp-5',
-        busNumber: 'BR-05-RT-7765',
-        route: 'Ranchi → Giridih',
-        driverName: 'Vikash Sharma',
-        date: '27 Apr 2025',
-        durationLabel: '4h 05m',
-        passengers: 34,
-        status: 'Completed',
-      },
-    ],
-    activities: [
-      {
-        id: 'act-1',
-        text: 'New bus registered: BR-05-RT-7765',
-        textHi: 'नई बस पंजीकृत: BR-05-RT-7765',
-        timeLabel: '10:15 AM',
-        timestamp: now - 5 * 60_000,
-        tone: 'amber',
-      },
-      {
-        id: 'act-2',
-        text: 'Trip started: JH-01-PA-7421 (Ranchi → Dhanbad)',
-        textHi: 'यात्रा शुरू: JH-01-PA-7421 (रांची → धनबाद)',
-        timeLabel: '09:50 AM',
-        timestamp: now - 30 * 60_000,
-        tone: 'blue',
-      },
-      {
-        id: 'act-3',
-        text: 'Complaint received from Passenger',
-        textHi: 'यात्री से शिकायत प्राप्त हुई',
-        timeLabel: '09:40 AM',
-        timestamp: now - 40 * 60_000,
-        tone: 'red',
-      },
-      {
-        id: 'act-4',
-        text: 'Operator approved: Star Travels',
-        textHi: 'ऑपरेटर स्वीकृत: Star Travels',
-        timeLabel: '09:20 AM',
-        timestamp: now - 60 * 60_000,
-        tone: 'green',
-      },
-    ],
-    settings: {
-      platformName: 'Where Is My Bus',
-      supportPhone: '+91 1800-120-7421',
-      delayAlertMin: 15,
-      autoApproveOperators: false,
-      maintenanceMode: false,
-    },
-  };
-}
 
 const ANALYTICS_SERIES: Record<
   AnalyticsRange,
@@ -728,22 +257,22 @@ const ANALYTICS_SERIES: Record<
   }
 > = {
   '7d': {
-    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-    trips: [94, 128, 156, 138, 158, 190, 202],
-    passengers: [58, 84, 102, 89, 104, 134, 148],
-    buses: [26, 40, 52, 41, 61, 88, 96],
+    labels: [],
+    trips: [],
+    passengers: [],
+    buses: [],
   },
   '30d': {
-    labels: ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4', 'Wk 5', 'Wk 6', 'Now'],
-    trips: [112, 134, 145, 162, 174, 186, 198],
-    passengers: [74, 92, 108, 118, 126, 141, 156],
-    buses: [35, 48, 54, 68, 76, 84, 92],
+    labels: [],
+    trips: [],
+    passengers: [],
+    buses: [],
   },
   quarter: {
-    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'],
-    trips: [88, 108, 126, 148, 166, 184, 204],
-    passengers: [52, 70, 92, 114, 132, 149, 168],
-    buses: [24, 34, 46, 58, 72, 84, 98],
+    labels: [],
+    trips: [],
+    passengers: [],
+    buses: [],
   },
 };
 
@@ -782,22 +311,37 @@ export const AdminDashboard: React.FC = () => {
   const storageKey = account ? `wmb-admin-data:${account.email}` : 'wmb-admin-data:admin';
 
   const [store, setStore] = useState<AdminStoreData>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (saved && Array.isArray(saved.buses) && Array.isArray(saved.complaints)) {
-        return saved;
-      }
-    } catch {
-      // fallback to starter
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+
+    if (saved && Array.isArray(saved.buses) && Array.isArray(saved.complaints)) {
+      return saved;
     }
-    const starter = createStarterAdminData();
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(starter));
-    } catch {
-      // ignore storage errors
-    }
-    return starter;
-  });
+  } catch {
+    // Ignore invalid saved data.
+  }
+
+  return {
+    passengers: [],
+    busOwners: [],
+    buses: [],
+    routes: [],
+    drivers: [],
+    conductors: [],
+    complaints: [],
+    notifications: [],
+    schedules: [],
+    tripHistory: [],
+    activities: [],
+    settings: {
+      platformName: 'Where Is My Bus',
+      supportPhone: '',
+      delayAlertMin: 10,
+      autoApproveOperators: false,
+      maintenanceMode: false,
+    },
+  };
+});
 
   const [section, setSection] = useState<AdminSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -809,6 +353,13 @@ const [firebaseApplications, setFirebaseApplications] = useState<FirebasePending
 const [applicationsLoading, setApplicationsLoading] = useState(false);
 const [applicationsError, setApplicationsError] = useState('');
 const [applicationActionUid, setApplicationActionUid] = useState<string | null>(null);
+const [approvedUsers, setApprovedUsers] = useState<FirebaseApprovedUser[]>([]);
+const [approvedUsersLoading, setApprovedUsersLoading] = useState(false);
+const [approvedUsersError, setApprovedUsersError] = useState('');
+const [permissionSavingUid, setPermissionSavingUid] = useState<string | null>(null);
+const [permissionDrafts, setPermissionDrafts] = useState<
+  Record<string, FirebaseApprovedUser['permissions']>
+>({});
 const [operatorMigrationUid, setOperatorMigrationUid] = useState('');
 const [operatorMigrationLoading, setOperatorMigrationLoading] = useState(false);
 const [operatorMigrationResult, setOperatorMigrationResult] = useState('');
@@ -833,36 +384,65 @@ const [operatorMigrationResult, setOperatorMigrationResult] = useState('');
   const [historySearch, setHistorySearch] = useState('');
   const [activitySearch, setActivitySearch] = useState('');
 
-  // Inline forms state
-  const [newPassenger, setNewPassenger] = useState({ name: '', email: '', phone: '', city: 'Ranchi' });
-  const [newOwner, setNewOwner] = useState({ companyName: '', ownerName: '', email: '', phone: '', city: 'Ranchi', fleetSize: 4 });
+    // Inline forms state
+  const [newPassenger, setNewPassenger] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    city: '',
+  });
+
+  const [newOwner, setNewOwner] = useState({
+    companyName: '',
+    ownerName: '',
+    email: '',
+    phone: '',
+    city: '',
+    fleetSize: 0,
+  });
+
   const [newBus, setNewBus] = useState({
     number: '',
     driverName: '',
     driverPhone: '',
-    route: 'Ranchi → Dhanbad',
-    ownerCompany: 'Jharkhand Express Fleet',
-    capacity: 44,
-    busType: 'AC Sleeper Coach',
+    route: '',
+    ownerCompany: '',
+    capacity: 0,
+    busType: '',
   });
+
   const [newRoute, setNewRoute] = useState({
     code: '',
     name: '',
-    origin: 'Ranchi',
-    destination: 'Jamshedpur',
-    distanceKm: 130,
-    stopsCount: 5,
-    fare: 210,
+    origin: '',
+    destination: '',
+    distanceKm: 0,
+    stopsCount: 0,
+    fare: 0,
   });
-  const [newDriver, setNewDriver] = useState({ name: '', phone: '', license: '', assignedBus: 'JH-01-PA-7421', experienceYrs: 5 });
-  const [newConductor, setNewConductor] = useState({ name: '', phone: '', assignedBus: 'JH-01-PA-7421', shift: 'Morning' as 'Morning' | 'Evening' });
+
+  const [newDriver, setNewDriver] = useState({
+    name: '',
+    phone: '',
+    license: '',
+    assignedBus: '',
+    experienceYrs: 0,
+  });
+
+  const [newConductor, setNewConductor] = useState({
+    name: '',
+    phone: '',
+    assignedBus: '',
+    shift: 'Morning' as 'Morning' | 'Evening',
+  });
+
   const [newSchedule, setNewSchedule] = useState({
-    busNumber: 'JH-01-PA-7421',
-    from: 'Ranchi',
-    to: 'Dhanbad',
-    departure: '06:30',
-    arrival: '10:15',
-    frequencyMin: 60,
+    busNumber: '',
+    from: '',
+    to: '',
+    departure: '',
+    arrival: '',
+    frequencyMin: 0,
   });
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastSeverity, setBroadcastSeverity] = useState<'info' | 'warning' | 'success'>('info');
@@ -940,6 +520,157 @@ const [operatorMigrationResult, setOperatorMigrationResult] = useState('');
   return () => controller.abort();
 }, [section, account?.uid]);
 
+useEffect(() => {
+  if (section !== 'bus-owners') return;
+
+  const controller = new AbortController();
+
+  const loadApprovedUsers = async () => {
+    setApprovedUsersLoading(true);
+    setApprovedUsersError('');
+
+    try {
+      const currentUser = auth.currentUser;
+
+      if (!currentUser) {
+        throw new Error('Admin authentication is required.');
+      }
+
+      const token = await currentUser.getIdToken();
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/approved-users`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || 'Unable to load approved accounts.'
+        );
+      }
+
+      const users: FirebaseApprovedUser[] =
+        Array.isArray(result.users) ? result.users : [];
+
+      setApprovedUsers(users);
+
+      setPermissionDrafts(
+        Object.fromEntries(
+          users.map((user) => [
+            user.uid,
+            { ...user.permissions },
+          ])
+        )
+      );
+    } catch (error) {
+      if (controller.signal.aborted) return;
+
+      setApprovedUsersError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load approved accounts.'
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setApprovedUsersLoading(false);
+      }
+    }
+  };
+
+  void loadApprovedUsers();
+
+  return () => controller.abort();
+}, [section, account?.uid]);
+
+const handleSaveUserPermissions = async (uid: string) => {
+  if (permissionSavingUid) return;
+
+  const user = approvedUsers.find((item) => item.uid === uid);
+  if (!user) return;
+
+  const draft = permissionDrafts[uid] || {};
+
+  const permissionKeys =
+    user.role === 'Driver'
+      ? ['startTrips', 'endTrips', 'shareLiveGps'] as const
+      : ['manageBuses', 'manageRoutes', 'assignDrivers'] as const;
+
+  const permissions = Object.fromEntries(
+    permissionKeys.map((key) => [
+      key,
+      draft[key] === true,
+    ])
+  );
+
+  setPermissionSavingUid(uid);
+
+  try {
+    const currentUser = auth.currentUser;
+
+    if (!currentUser) {
+      throw new Error('Admin authentication is required.');
+    }
+
+    const token = await currentUser.getIdToken();
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/admin/users/${encodeURIComponent(uid)}/permissions`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ permissions }),
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || 'Unable to update permissions.'
+      );
+    }
+
+    const savedPermissions =
+      result.permissions || permissions;
+
+    setApprovedUsers((previous) =>
+      previous.map((item) =>
+        item.uid === uid
+          ? { ...item, permissions: savedPermissions }
+          : item
+      )
+    );
+
+    setPermissionDrafts((previous) => ({
+      ...previous,
+      [uid]: { ...savedPermissions },
+    }));
+
+    notifyUser(
+      result.message || `Permissions updated for ${user.name || user.role}.`,
+      'success'
+    );
+  } catch (error) {
+    notifyUser(
+      error instanceof Error
+        ? error.message
+        : 'Unable to update permissions.',
+      'error'
+    );
+  } finally {
+    setPermissionSavingUid(null);
+  }
+};
 const handleFirebaseApplicationAction = async (
   uid: string,
   action: 'approve' | 'reject'
@@ -1185,51 +916,7 @@ const handleProvisionOperatorCompany = async () => {
     return [...liveRecords, ...store.tripHistory];
   }, [store.tripHistory, completedTripCount]);
 
-  // Sync a newly registered bus/schedule with shared operatorData so it renders on the live map
-  const syncFleetToLiveMap = (bus: AdminFleetBus, scheduleFrom?: string, scheduleTo?: string) => {
-    const cleanNum = bus.number.replace(/-/g, '').toUpperCase();
-    const parts = bus.route.split(/→|->|-/).map((s) => s.trim()).filter(Boolean);
-    const fromCity = scheduleFrom || parts[0] || 'Ranchi';
-    const toCity = scheduleTo || parts[1] || 'Dhanbad';
-
-    const nextOp: OperatorData = {
-      companyName: operatorData.companyName || bus.ownerCompany || 'Where Is My Bus Fleet',
-      buses: [
-        ...operatorData.buses.filter((b) => b.number.replace(/-/g, '').toUpperCase() !== cleanNum),
-        {
-          number: cleanNum,
-          route: `${fromCity} → ${toCity}`,
-          capacity: bus.capacity,
-          isActive: true,
-          driverName: bus.driverName,
-          driverPhone: bus.driverPhone,
-          status: bus.status,
-          busType: bus.busType,
-        },
-      ],
-      drivers: operatorData.drivers,
-      schedules: [
-        ...operatorData.schedules,
-        {
-          id: `adm-sync-${Date.now()}`,
-          busNumber: cleanNum,
-          from: fromCity,
-          to: toCity,
-          departure: '08:00',
-          reachTime: '11:30',
-          destinationArrival: '11:30',
-          frequency: 60,
-          driverPhone: bus.driverPhone,
-          isActive: true,
-        },
-      ],
-      routes: operatorData.routes,
-      activities: operatorData.activities,
-      notifications: operatorData.notifications,
-      settings: operatorData.settings,
-    };
-    saveOperatorData(nextOp);
-  };
+  
 
   // Focus a bus inside the embedded Live Bus Tracking map
   const handleInspectBus = (busNumber: string) => {
@@ -1258,18 +945,25 @@ const handleProvisionOperatorCompany = async () => {
   };
 
   const handleOpenFullMap = (busNumber?: string) => {
-    if (busNumber) {
-      const stripped = busNumber.replace(/-/g, '').toUpperCase();
-      const found = buses.find(
+  const stripped = busNumber?.replace(/-/g, '').toUpperCase();
+
+  const found = busNumber
+    ? buses.find(
         (b) =>
           b.number.toUpperCase() === busNumber.toUpperCase() ||
           b.number.replace(/-/g, '').toUpperCase() === stripped
-      );
-      jumpToBusOnMap(found?.number || buses[0]?.number || busNumber);
-      return;
-    }
-    jumpToBusOnMap(buses[0]?.number || 'JH01PA7421');
-  };
+      )
+    : undefined;
+
+  const busToFocus = found?.number || buses[0]?.number;
+
+  if (!busToFocus) {
+    notifyUser('No registered buses are available to show on the map yet.');
+    return;
+  }
+
+  jumpToBusOnMap(busToFocus);
+};
 
   // Export Analytics / History CSV
   const handleExportCsv = () => {
@@ -1306,224 +1000,382 @@ const handleProvisionOperatorCompany = async () => {
   };
 
   // CRUD handlers
-  const handleAddPassenger = (e: React.FormEvent) => {
+    const handleAddPassenger = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPassenger.name.trim() || !newPassenger.email.trim()) return;
+
+    const name = newPassenger.name.trim();
+    const email = newPassenger.email.trim();
+
+    if (!name || !email) return;
+
     const item: AdminPassenger = {
       id: `pas-${Date.now()}`,
-      name: newPassenger.name.trim(),
-      email: newPassenger.email.trim(),
-      phone: newPassenger.phone.trim() || '+91 98000 00000',
-      city: newPassenger.city.trim() || 'Ranchi',
+      name,
+      email,
+      phone: newPassenger.phone.trim(),
+      city: newPassenger.city.trim(),
       tripsCount: 0,
-      joinedDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+      joinedDate: new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }),
       status: 'Active',
     };
+
     commitStore((prev) => ({
       ...prev,
       passengers: [item, ...prev.passengers],
       activities: prependActivity(
         prev,
         `Added passenger account: ${item.name}`,
-        `यात्री खाता जोड़ा गया: ${item.name}`,
+        `Added passenger account: ${item.name}`,
         'green'
       ),
     }));
-    setNewPassenger({ name: '', email: '', phone: '', city: 'Ranchi' });
-    notifyUser(hi ? 'नया यात्री जोड़ा गया।' : `Passenger ${item.name} added.`);
+
+    setNewPassenger({ name: '', email: '', phone: '', city: '' });
+    notifyUser(
+      hi ? 'नया यात्री जोड़ा गया।' : `Passenger ${item.name} added.`
+    );
   };
 
   const handleAddOwner = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newOwner.companyName.trim() || !newOwner.ownerName.trim()) return;
+
+    const companyName = newOwner.companyName.trim();
+    const ownerName = newOwner.ownerName.trim();
+    const email = newOwner.email.trim();
+
+    if (!companyName || !ownerName || !email) return;
+
     const item: AdminBusOwner = {
       id: `own-${Date.now()}`,
-      companyName: newOwner.companyName.trim(),
-      ownerName: newOwner.ownerName.trim(),
-      email: newOwner.email.trim() || 'owner@travels.in',
-      phone: newOwner.phone.trim() || '+91 98350 00000',
-      city: newOwner.city.trim() || 'Ranchi',
-      fleetSize: Math.max(1, Number(newOwner.fleetSize) || 1),
+      companyName,
+      ownerName,
+      email,
+      phone: newOwner.phone.trim(),
+      city: newOwner.city.trim(),
+      fleetSize: Math.max(0, Number(newOwner.fleetSize) || 0),
       status: store.settings.autoApproveOperators ? 'Approved' : 'Pending',
-      joinedDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+      joinedDate: new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }),
     };
+
     commitStore((prev) => ({
       ...prev,
       busOwners: [item, ...prev.busOwners],
       activities: prependActivity(
         prev,
         `Registered operator: ${item.companyName}`,
-        `नया बस मालिक पंजीकृत: ${item.companyName}`,
+        `Registered operator: ${item.companyName}`,
         'green'
       ),
     }));
-    setNewOwner({ companyName: '', ownerName: '', email: '', phone: '', city: 'Ranchi', fleetSize: 4 });
-    notifyUser(hi ? 'बस ऑपरेटर जोड़ा गया।' : `Operator ${item.companyName} registered.`);
+
+    setNewOwner({
+      companyName: '',
+      ownerName: '',
+      email: '',
+      phone: '',
+      city: '',
+      fleetSize: 0,
+    });
+
+    notifyUser(
+      hi ? 'बस ऑपरेटर जोड़ा गया।' : `Operator ${item.companyName} registered.`
+    );
   };
 
-  const handleRegisterBus = (e: React.FormEvent) => {
+    const handleRegisterBus = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBus.number.trim() || !newBus.driverName.trim()) return;
+
     const formattedNumber = newBus.number.trim().toUpperCase();
+    const driverName = newBus.driverName.trim();
+    const route = newBus.route.trim();
+    const ownerCompany = newBus.ownerCompany.trim();
+    const capacity = Number(newBus.capacity);
+
+    if (
+      !formattedNumber ||
+      !driverName ||
+      !route ||
+      !ownerCompany ||
+      !newBus.busType.trim() ||
+      !Number.isFinite(capacity) ||
+      capacity <= 0
+    ) {
+      notifyUser(
+        hi
+          ? 'कृपया बस की सभी आवश्यक जानकारी भरें।'
+          : 'Please fill in all required bus details.'
+      );
+      return;
+    }
+
     const item: AdminFleetBus = {
       number: formattedNumber,
-      driverName: newBus.driverName.trim(),
-      driverPhone: newBus.driverPhone.trim() || '+91 98765 00000',
-      route: newBus.route.trim() || 'Ranchi → Dhanbad',
-      ownerCompany: newBus.ownerCompany.trim() || 'Jharkhand Express Fleet',
-      capacity: Math.max(16, Number(newBus.capacity) || 44),
-      busType: newBus.busType,
-      status: 'On Trip',
+      driverName,
+      driverPhone: newBus.driverPhone.trim(),
+      route,
+      ownerCompany,
+      capacity,
+      busType: newBus.busType.trim(),
+      status: 'Idle',
     };
+
     commitStore((prev) => ({
       ...prev,
       buses: [item, ...prev.buses.filter((b) => b.number !== formattedNumber)],
       activities: prependActivity(
         prev,
         `New bus registered: ${formattedNumber}`,
-        `नई बस पंजीकृत: ${formattedNumber}`,
+        `New bus registered: ${formattedNumber}`,
         'amber'
       ),
-      notifications: [
-        {
-          id: `not-${Date.now()}`,
-          title: `Bus ${formattedNumber} added to live platform fleet.`,
-          titleHi: `बस ${formattedNumber} लाइव बेड़े में जोड़ी गई।`,
-          timeLabel: formatClock(new Date()),
-          severity: 'success',
-          read: false,
-        },
-        ...prev.notifications,
-      ],
     }));
-    syncFleetToLiveMap(item);
+
     setNewBus({
       number: '',
       driverName: '',
       driverPhone: '',
-      route: 'Ranchi → Dhanbad',
-      ownerCompany: 'Jharkhand Express Fleet',
-      capacity: 44,
-      busType: 'AC Sleeper Coach',
+      route: '',
+      ownerCompany: '',
+      capacity: 0,
+      busType: '',
     });
-    notifyUser(hi ? `बस ${formattedNumber} पंजीकृत हो गई।` : `Bus ${formattedNumber} registered.`);
+
+    notifyUser(
+      hi
+        ? `बस ${formattedNumber} पंजीकृत हो गई।`
+        : `Bus ${formattedNumber} registered.`
+    );
   };
 
-  const handleAddRoute = (e: React.FormEvent) => {
+    const handleAddRoute = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRoute.origin.trim() || !newRoute.destination.trim()) return;
+
+    const code = newRoute.code.trim().toUpperCase();
+    const name = newRoute.name.trim();
+    const origin = newRoute.origin.trim();
+    const destination = newRoute.destination.trim();
+    const distanceKm = Number(newRoute.distanceKm);
+    const stopsCount = Number(newRoute.stopsCount);
+    const fare = Number(newRoute.fare);
+
+    if (
+      !code ||
+      !name ||
+      !origin ||
+      !destination ||
+      origin.toLowerCase() === destination.toLowerCase() ||
+      !Number.isFinite(distanceKm) ||
+      distanceKm <= 0 ||
+      !Number.isInteger(stopsCount) ||
+      stopsCount < 2 ||
+      !Number.isFinite(fare) ||
+      fare <= 0
+    ) {
+      notifyUser(
+        hi
+          ? 'कृपया मार्ग की सभी जानकारी सही ढंग से भरें।'
+          : 'Enter a route code, name, different origin and destination, valid distance, at least 2 stops, and a valid fare.'
+      );
+      return;
+    }
+
     const item: AdminRoute = {
       id: `adm-rt-${Date.now()}`,
-      code: (newRoute.code.trim() || `JH-${106 + store.routes.length}`).toUpperCase(),
-      name: newRoute.name.trim() || `${newRoute.origin.trim()} → ${newRoute.destination.trim()}`,
-      origin: newRoute.origin.trim(),
-      destination: newRoute.destination.trim(),
-      distanceKm: Math.max(10, Number(newRoute.distanceKm) || 100),
-      stopsCount: Math.max(2, Number(newRoute.stopsCount) || 4),
-      fare: Math.max(20, Number(newRoute.fare) || 150),
+      code,
+      name,
+      origin,
+      destination,
+      distanceKm,
+      stopsCount,
+      fare,
       isActive: true,
     };
+
     commitStore((prev) => ({
       ...prev,
       routes: [item, ...prev.routes],
       activities: prependActivity(
         prev,
         `Added bus route ${item.code}: ${item.origin} → ${item.destination}`,
-        `नया मार्ग जोड़ा गया ${item.code}: ${item.origin} → ${item.destination}`,
+        `Added bus route ${item.code}: ${item.origin} → ${item.destination}`,
         'blue'
       ),
     }));
+
     setNewRoute({
       code: '',
       name: '',
-      origin: 'Ranchi',
-      destination: 'Jamshedpur',
-      distanceKm: 130,
-      stopsCount: 5,
-      fare: 210,
+      origin: '',
+      destination: '',
+      distanceKm: 0,
+      stopsCount: 0,
+      fare: 0,
     });
-    notifyUser(hi ? `मार्ग ${item.code} जोड़ा गया।` : `Route ${item.code} added.`);
+
+    notifyUser(
+      hi ? `मार्ग ${item.code} जोड़ा गया।` : `Route ${item.code} added.`
+    );
   };
 
-  const handleAddDriver = (e: React.FormEvent) => {
+    const handleAddDriver = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDriver.name.trim() || !newDriver.license.trim()) return;
+
+    const name = newDriver.name.trim();
+    const license = newDriver.license.trim().toUpperCase();
+    const assignedBus = newDriver.assignedBus.trim();
+
+    if (!name || !license || !assignedBus) return;
+
     const item: AdminDriver = {
       id: `drv-${Date.now()}`,
-      name: newDriver.name.trim(),
-      phone: newDriver.phone.trim() || '+91 98765 99999',
-      license: newDriver.license.trim().toUpperCase(),
-      assignedBus: newDriver.assignedBus,
-      experienceYrs: Math.max(1, Number(newDriver.experienceYrs) || 3),
+      name,
+      phone: newDriver.phone.trim(),
+      license,
+      assignedBus,
+      experienceYrs: Math.max(0, Number(newDriver.experienceYrs) || 0),
       status: 'Verified',
     };
+
     commitStore((prev) => ({
       ...prev,
       drivers: [item, ...prev.drivers],
       activities: prependActivity(
         prev,
         `Driver verified: ${item.name} (${item.assignedBus})`,
-        `चालक सत्यापित: ${item.name} (${item.assignedBus})`,
+        `Driver verified: ${item.name} (${item.assignedBus})`,
         'green'
       ),
     }));
-    setNewDriver({ name: '', phone: '', license: '', assignedBus: 'JH-01-PA-7421', experienceYrs: 5 });
-    notifyUser(hi ? `चालक ${item.name} जोड़ा गया।` : `Driver ${item.name} added.`);
+
+    setNewDriver({
+      name: '',
+      phone: '',
+      license: '',
+      assignedBus: '',
+      experienceYrs: 0,
+    });
+
+    notifyUser(
+      hi ? `चालक ${item.name} जोड़ा गया।` : `Driver ${item.name} added.`
+    );
   };
 
   const handleAddConductor = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newConductor.name.trim() || !newConductor.phone.trim()) return;
+
+    const name = newConductor.name.trim();
+    const phone = newConductor.phone.trim();
+    const assignedBus = newConductor.assignedBus.trim();
+
+    if (!name || !phone || !assignedBus) return;
+
     const item: AdminConductor = {
       id: `con-${Date.now()}`,
-      name: newConductor.name.trim(),
-      phone: newConductor.phone.trim(),
-      assignedBus: newConductor.assignedBus,
+      name,
+      phone,
+      assignedBus,
       shift: newConductor.shift,
       handoverReady: true,
     };
+
     commitStore((prev) => ({
       ...prev,
       conductors: [item, ...prev.conductors],
       activities: prependActivity(
         prev,
         `Conductor added: ${item.name} for ${item.assignedBus}`,
-        `कंडक्टर जोड़ा गया: ${item.name} (${item.assignedBus})`,
+        `Conductor added: ${item.name} for ${item.assignedBus}`,
         'blue'
       ),
     }));
-    setNewConductor({ name: '', phone: '', assignedBus: 'JH-01-PA-7421', shift: 'Morning' });
-    notifyUser(hi ? `कंडक्टर ${item.name} जोड़ा गया।` : `Conductor ${item.name} added.`);
+
+    setNewConductor({
+      name: '',
+      phone: '',
+      assignedBus: '',
+      shift: 'Morning',
+    });
+
+    notifyUser(
+      hi ? `कंडक्टर ${item.name} जोड़ा गया।` : `Conductor ${item.name} added.`
+    );
   };
 
-  const handleAddSchedule = (e: React.FormEvent) => {
+    const handleAddSchedule = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSchedule.from.trim() || !newSchedule.to.trim()) return;
+
+    const busNumber = newSchedule.busNumber.trim().toUpperCase();
+    const from = newSchedule.from.trim();
+    const to = newSchedule.to.trim();
+    const departure = newSchedule.departure.trim();
+    const arrival = newSchedule.arrival.trim();
+    const frequencyMin = Number(newSchedule.frequencyMin);
+
+    const matchingBus = store.buses.find(
+      (bus) => bus.number.replace(/-/g, '').toUpperCase() === busNumber.replace(/-/g, '')
+    );
+
+    if (
+      !matchingBus ||
+      !from ||
+      !to ||
+      !departure ||
+      !arrival ||
+      !Number.isFinite(frequencyMin) ||
+      frequencyMin <= 0
+    ) {
+      notifyUser(
+        hi
+          ? 'कृपया पंजीकृत बस और सभी समय-सारणी विवरण भरें।'
+          : 'Select a registered bus and enter all schedule details.'
+      );
+      return;
+    }
+
     const item: AdminSchedule = {
       id: `sch-${Date.now()}`,
-      busNumber: newSchedule.busNumber,
-      from: newSchedule.from.trim(),
-      to: newSchedule.to.trim(),
-      departure: newSchedule.departure,
-      arrival: newSchedule.arrival,
-      frequencyMin: Math.max(15, Number(newSchedule.frequencyMin) || 60),
+      busNumber: matchingBus.number,
+      from,
+      to,
+      departure,
+      arrival,
+      frequencyMin,
       isActive: true,
     };
+
     commitStore((prev) => ({
       ...prev,
       schedules: [item, ...prev.schedules],
       activities: prependActivity(
         prev,
         `Scheduled ${item.busNumber}: ${item.from} → ${item.to} at ${item.departure}`,
-        `समय-सारणी जोड़ी गई: ${item.busNumber} (${item.from} → ${item.to})`,
+        `Schedule added: ${item.busNumber} (${item.from} → ${item.to})`,
         'blue'
       ),
     }));
-    const matchingBus = store.buses.find((b) => b.number === item.busNumber);
-    if (matchingBus) {
-      syncFleetToLiveMap(matchingBus, item.from, item.to);
-    }
-    notifyUser(hi ? 'नई समय-सारणी सहेजी गई।' : `Schedule saved for ${item.busNumber}.`);
+
+    setNewSchedule({
+      busNumber: '',
+      from: '',
+      to: '',
+      departure: '',
+      arrival: '',
+      frequencyMin: 0,
+    });
+
+    notifyUser(
+      hi
+        ? 'नई समय-सारणी सहेजी गई।'
+        : `Schedule saved for ${item.busNumber}.`
+    );
   };
 
   const handleBroadcastNotification = (e: React.FormEvent) => {
@@ -1689,7 +1541,18 @@ const handleProvisionOperatorCompany = async () => {
     };
   }, [analyticsSeries]);
 
-  const renderAnalyticsChart = (tall = false) => (
+  const renderAnalyticsChart = (tall = false) => {
+  if (analyticsSeries.labels.length === 0) {
+    return (
+      <div className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-4 text-center text-sm text-slate-500 dark:text-slate-400">
+        {hi
+          ? 'अभी वास्तविक एनालिटिक्स डेटा उपलब्ध नहीं है।'
+          : 'No analytics data available yet.'}
+      </div>
+    );
+  }
+
+  return (
     <div className="space-y-3">
       {/* Legend toggles */}
       <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium">
@@ -1884,6 +1747,7 @@ const handleProvisionOperatorCompany = async () => {
       </div>
     </div>
   );
+  };
 
   const statusBadgeClass = (status: AdminFleetBus['status']) => {
     if (status === 'On Trip') {
@@ -3009,6 +2873,127 @@ const handleProvisionOperatorCompany = async () => {
             Reject
           </button>
         </div>
+      </div>
+    ))}
+  </div>
+</div>
+
+{/* APPROVED ACCOUNTS AND ROLE PERMISSIONS */}
+<div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-slate-900 p-4 space-y-4">
+  <div className="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 className="text-base font-bold text-[#092766] dark:text-white">
+        Approved Accounts & Permissions
+      </h3>
+      <p className="text-xs text-slate-600 dark:text-slate-400">
+        Grant or revoke individual permissions for approved Drivers and Operators.
+      </p>
+    </div>
+    <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+      {approvedUsers.length} Approved
+    </span>
+  </div>
+
+  {approvedUsersLoading && (
+    <p className="text-sm text-slate-500">
+      Loading approved accounts...
+    </p>
+  )}
+
+  {approvedUsersError && (
+    <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300">
+      {approvedUsersError}
+    </div>
+  )}
+
+  {!approvedUsersLoading &&
+    !approvedUsersError &&
+    approvedUsers.length === 0 && (
+      <div className="p-4 rounded-lg bg-white dark:bg-slate-800 text-sm text-slate-500 dark:text-slate-400 text-center">
+        No approved Driver or Operator accounts found.
+      </div>
+    )}
+
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+    {approvedUsers.map((user) => (
+      <div
+        key={user.uid}
+        className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h4 className="font-bold text-sm text-[#092766] dark:text-white">
+              {user.name || 'Unnamed user'}
+            </h4>
+            <p className="text-xs text-slate-500">
+              {user.role}
+            </p>
+          </div>
+          <span className="px-2 py-1 rounded-md bg-emerald-100 text-emerald-800 text-xs font-semibold">
+            Approved
+          </span>
+        </div>
+
+        <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+          <p><strong>Email:</strong> {user.email}</p>
+          <p><strong>Phone:</strong> {user.phone || 'Not provided'}</p>
+          <p><strong>Company:</strong> {user.companyName || 'Not assigned'}</p>
+          {user.role === 'Driver' && (
+            <p><strong>Assigned Bus:</strong> {user.assignedBusId || 'Not assigned'}</p>
+          )}
+        </div>
+
+        <div className="border-t border-slate-200 dark:border-slate-700 pt-3 space-y-2">
+          <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+            Manage Permissions
+          </p>
+
+          {(user.role === 'Driver'
+            ? [
+                { key: 'startTrips' as const, label: 'Start trips' },
+                { key: 'endTrips' as const, label: 'End trips' },
+                { key: 'shareLiveGps' as const, label: 'Share live GPS' },
+              ]
+            : [
+                { key: 'manageBuses' as const, label: 'Manage buses' },
+                { key: 'manageRoutes' as const, label: 'Manage routes' },
+                { key: 'assignDrivers' as const, label: 'Assign drivers' },
+              ]
+          ).map(({ key, label }) => (
+            <label
+              key={key}
+              className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                checked={permissionDrafts[user.uid]?.[key] === true}
+                disabled={permissionSavingUid !== null}
+                onChange={(event) =>
+                  setPermissionDrafts((previous) => ({
+                    ...previous,
+                    [user.uid]: {
+                      ...(previous[user.uid] || {}),
+                      [key]: event.target.checked,
+                    },
+                  }))
+                }
+                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={permissionSavingUid !== null}
+          onClick={() => handleSaveUserPermissions(user.uid)}
+          className="w-full px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {permissionSavingUid === user.uid
+            ? 'Saving permissions...'
+            : 'Save Permissions'}
+        </button>
       </div>
     ))}
   </div>
@@ -4495,18 +4480,6 @@ const handleProvisionOperatorCompany = async () => {
                     className="px-4 py-2 rounded-lg bg-[#1769df] hover:bg-[#1154b8] text-white text-xs font-semibold"
                   >
                     {hi ? 'सेटिंग्स सहेजें' : 'Save Settings'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const fresh = createStarterAdminData();
-                      setStore(fresh);
-                      localStorage.setItem(storageKey, JSON.stringify(fresh));
-                      notifyUser(hi ? 'डेमो डेटा रीसेट हो गया।' : 'Admin demo data reset.');
-                    }}
-                    className="px-3.5 py-2 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                  >
-                    {hi ? 'डेटा रीसेट करें' : 'Reset Demo Data'}
                   </button>
                 </div>
               </div>

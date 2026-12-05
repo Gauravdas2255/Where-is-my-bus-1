@@ -1,7 +1,7 @@
 export type Language = 'en' | 'hi';
 export type Theme = 'light' | 'dark';
 export type PageView = 'map' | 'home' | 'services' | 'about' | 'workspace' | 'auth';
-export type UserRole = 'Passenger' | 'Driver' | 'Operator' | 'Admin';
+export type UserRole = 'Passenger' | 'Driver' | 'Conductor' | 'Operator' | 'Admin';
 export type CityId = 'jharkhand';
 
 export interface StopLocation {
@@ -97,6 +97,7 @@ export interface OperatorSchedule {
   to: string;
   departure: string;
   reachTime?: string;
+  routeId?: string;
   destinationArrival?: string;
   frequency: number;
   driverPhone: string;

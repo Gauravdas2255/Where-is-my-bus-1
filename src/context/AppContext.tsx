@@ -1,9 +1,9 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { isSignupInProgress } from '../authFlow';
-import { INITIAL_ROUTES, INITIAL_SIMULATED_BUSES, INITIAL_STOPS } from '../data/transitData';
+import { INITIAL_STOPS } from '../data/transitData';
 import {
   Account,
   BusRoute,
@@ -18,6 +18,48 @@ import {
   UserRole,
 } from '../types/transit';
 import { computeBusNextStop, getPointAlongRoute } from '../utils/transitEngine';
+export interface PassengerLiveTrip {
+  busId: string;
+  busNumber: string;
+  route: string;
+  lat: number;
+  lng: number;
+  speed: number | null;
+  heading: number | null;
+  isActive: true;
+  startedAt: number | null;
+  updatedAt: number;
+}
+
+export interface PassengerScheduledBus {
+  companyId: string;
+  companyName: string;
+  busNumber: string;
+  busName: string;
+  busType: string;
+  capacity: number | null;
+  busStatus: string;
+  routeId: string;
+  routeCode: string;
+  routeName: string;
+  origin: string;
+  destination: string;
+  stops: string[];
+  fare: number | null;
+  stopsCount: number | null;
+  routeColor: string;
+  distanceKm: number | null;
+
+  scheduleId: string;
+  from: string;
+  to: string;
+  departure: string;
+  arrival: string;
+  frequency: number | null;
+}
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000';
 
 interface AppContextValue {
   authLoading: boolean;
@@ -51,6 +93,8 @@ interface AppContextValue {
   setFollowSelectedBus: (follow: boolean) => void;
   account: Account | null;
   setAccount: (account: Account | null) => void;
+  liveTrips: PassengerLiveTrip[];
+  scheduledBuses: PassengerScheduledBus[];
   logout: () => Promise<void>;
   operatorData: OperatorData;
   saveOperatorData: (data: OperatorData) => void;
@@ -59,6 +103,13 @@ interface AppContextValue {
   endDriverTrip: () => void;
   driverGpsCoords: { lat: number; lng: number } | null;
   setDriverGpsCoords: (coords: { lat: number; lng: number } | null) => void;
+  gpsEnabled: boolean;
+  gpsAcquiring: boolean;
+  gpsStatus: string;
+  gpsLastUpdatedAt: number | null;
+  gpsFixReceived: boolean;
+  startDriverGps: (highAccuracy: boolean) => void;
+  stopDriverGps: () => void;
   completedTripCount: number;
   jumpToBusOnMap: (busNumber: string) => void;
   selectBusByNumber: (busNumber: string) => void;
@@ -128,259 +179,7 @@ const KNOWN_CITY_COORDS: Record<string, { lat: number; lng: number; code: string
   saraikela: { lat: 22.6993, lng: 85.9289, code: 'SRK' },
 };
 
-export function createStarterOperatorData(): OperatorData {
-  const now = Date.now();
-  return {
-    companyName: 'Jharkhand Express Fleet',
-    buses: [
-      {
-        number: 'JH01PA7421',
-        route: 'Ranchi â†’ Dhanbad',
-        capacity: 45,
-        isActive: true,
-        driverName: 'Rohit Kumar',
-        driverPhone: '9876511221',
-        status: 'On Trip',
-        busType: 'AC Sleeper Coach',
-      },
-      {
-        number: 'JH05BS1187',
-        route: 'Ranchi â†’ Patna',
-        capacity: 50,
-        isActive: true,
-        driverName: 'Amit Singh',
-        driverPhone: '9876511222',
-        status: 'On Trip',
-        busType: 'Volvo B9R Express',
-      },
-      {
-        number: 'JH01CT6699',
-        route: 'Ranchi â†’ Hazaribagh',
-        capacity: 40,
-        isActive: true,
-        driverName: 'Suresh Yadav',
-        driverPhone: '9876511223',
-        status: 'Idle',
-        busType: 'Non-AC Deluxe',
-      },
-      {
-        number: 'JH01XY3021',
-        route: 'Ranchi â†’ Bokaro',
-        capacity: 42,
-        isActive: true,
-        driverName: 'Manoj Kumar',
-        driverPhone: '9876511224',
-        status: 'On Trip',
-        busType: 'AC Semi-Sleeper',
-      },
-      {
-        number: 'JH05RT7765',
-        route: 'Ranchi â†’ Giridih',
-        capacity: 38,
-        isActive: true,
-        driverName: 'Vikash Sharma',
-        driverPhone: '9876511225',
-        status: 'Idle',
-        busType: 'Intercity Express',
-      },
-    ],
-    drivers: [
-      { name: 'Rohit Kumar', phone: '+91 98765 11221', phoneDigits: '919876511221', license: 'JH01-2019-4410', assignedBusNumber: 'JH01PA7421' },
-      { name: 'Amit Singh', phone: '+91 98765 11222', phoneDigits: '919876511222', license: 'JH05-2018-8821', assignedBusNumber: 'JH05BS1187' },
-      { name: 'Suresh Yadav', phone: '+91 98765 11223', phoneDigits: '919876511223', license: 'JH01-2020-1190', assignedBusNumber: 'JH01CT6699' },
-      { name: 'Manoj Kumar', phone: '+91 98765 11224', phoneDigits: '919876511224', license: 'JH01-2017-5532', assignedBusNumber: 'JH01XY3021' },
-      { name: 'Vikash Sharma', phone: '+91 98765 11225', phoneDigits: '919876511225', license: 'JH05-2021-3349', assignedBusNumber: 'JH05RT7765' },
-    ],
-    routes: [
-      {
-        id: 'op-rt-1',
-        code: 'OP-101',
-        name: 'Ranchi â†’ Dhanbad Express',
-        origin: 'Ranchi',
-        destination: 'Dhanbad',
-        stopsCount: 6,
-        distanceKm: 152,
-        fare: 240,
-        color: '#1769df',
-        isActive: true,
-      },
-      {
-        id: 'op-rt-2',
-        code: 'OP-102',
-        name: 'Ranchi â†’ Patna Intercity',
-        origin: 'Ranchi',
-        destination: 'Patna',
-        stopsCount: 9,
-        distanceKm: 325,
-        fare: 480,
-        color: '#0d9488',
-        isActive: true,
-      },
-      {
-        id: 'op-rt-3',
-        code: 'OP-103',
-        name: 'Ranchi â†’ Hazaribagh Highway',
-        origin: 'Ranchi',
-        destination: 'Hazaribagh',
-        stopsCount: 4,
-        distanceKm: 93,
-        fare: 150,
-        color: '#7c3aed',
-        isActive: true,
-      },
-      {
-        id: 'op-rt-4',
-        code: 'OP-104',
-        name: 'Ranchi â†’ Bokaro Steel Link',
-        origin: 'Ranchi',
-        destination: 'Bokaro',
-        stopsCount: 5,
-        distanceKm: 112,
-        fare: 180,
-        color: '#d97706',
-        isActive: true,
-      },
-      {
-        id: 'op-rt-5',
-        code: 'OP-105',
-        name: 'Ranchi â†’ Giridih Corridor',
-        origin: 'Ranchi',
-        destination: 'Giridih',
-        stopsCount: 7,
-        distanceKm: 185,
-        fare: 290,
-        color: '#059669',
-        isActive: true,
-      },
-    ],
-    schedules: [
-      {
-        id: 'op-sch-1',
-        busNumber: 'JH01PA7421',
-        from: 'Ranchi',
-        to: 'Dhanbad',
-        departure: '06:30',
-        reachTime: '10:15',
-        destinationArrival: '10:15',
-        frequency: 60,
-        driverPhone: '9876511221',
-        isActive: true,
-      },
-      {
-        id: 'op-sch-2',
-        busNumber: 'JH05BS1187',
-        from: 'Ranchi',
-        to: 'Patna',
-        departure: '07:00',
-        reachTime: '14:30',
-        destinationArrival: '14:30',
-        frequency: 120,
-        driverPhone: '9876511222',
-        isActive: true,
-      },
-      {
-        id: 'op-sch-3',
-        busNumber: 'JH01CT6699',
-        from: 'Ranchi',
-        to: 'Hazaribagh',
-        departure: '08:15',
-        reachTime: '10:45',
-        destinationArrival: '10:45',
-        frequency: 45,
-        driverPhone: '9876511223',
-        isActive: true,
-      },
-      {
-        id: 'op-sch-4',
-        busNumber: 'JH01XY3021',
-        from: 'Ranchi',
-        to: 'Bokaro',
-        departure: '09:00',
-        reachTime: '11:50',
-        destinationArrival: '11:50',
-        frequency: 60,
-        driverPhone: '9876511224',
-        isActive: true,
-      },
-      {
-        id: 'op-sch-5',
-        busNumber: 'JH05RT7765',
-        from: 'Ranchi',
-        to: 'Giridih',
-        departure: '10:00',
-        reachTime: '14:15',
-        destinationArrival: '14:15',
-        frequency: 90,
-        driverPhone: '9876511225',
-        isActive: true,
-      },
-    ],
-    activities: [
-      {
-        id: 'act-1',
-        text: 'Bus JH01PA7421 started its trip on Route Ranchi â†’ Dhanbad',
-        textHi: 'à¤¬à¤¸ JH01PA7421 à¤¨à¥‡ à¤°à¤¾à¤à¤šà¥€ â†’ à¤§à¤¨à¤¬à¤¾à¤¦ à¤®à¤¾à¤°à¥à¤— à¤ªà¤° à¤¯à¤¾à¤¤à¥à¤°à¤¾ à¤¶à¥à¤°à¥‚ à¤•à¥€',
-        timeLabel: '10:15 AM',
-        timestamp: now - 5 * 60_000,
-        type: 'trip',
-      },
-      {
-        id: 'act-2',
-        text: 'Bus JH05BS1187 reached Kanke Stand checkpoint',
-        textHi: 'à¤¬à¤¸ JH05BS1187 à¤•à¤¾à¤‚à¤•à¥‡ à¤¸à¥à¤Ÿà¥ˆà¤‚à¤¡ à¤šà¥‡à¤•à¤ªà¥‰à¤‡à¤‚à¤Ÿ à¤ªà¤° à¤ªà¤¹à¥à¤à¤šà¥€',
-        timeLabel: '09:50 AM',
-        timestamp: now - 30 * 60_000,
-        type: 'arrival',
-      },
-      {
-        id: 'act-3',
-        text: 'Bus JH01CT6699 is currently idle at Khadgarha Bay 4',
-        textHi: 'à¤¬à¤¸ JH01CT6699 à¤–à¤¾à¤¦à¤—à¤¢à¤¼à¤¾ à¤¬à¥‡ 4 à¤ªà¤° à¤ªà¥à¤°à¤¤à¥€à¤•à¥à¤·à¤¾à¤°à¤¤ à¤¹à¥ˆ',
-        timeLabel: '09:30 AM',
-        timestamp: now - 50 * 60_000,
-        type: 'idle',
-      },
-      {
-        id: 'act-4',
-        text: 'New bus JH05RT7765 registered to Ranchi â†’ Giridih',
-        textHi: 'à¤¨à¤ˆ à¤¬à¤¸ JH05RT7765 à¤°à¤¾à¤à¤šà¥€ â†’ à¤—à¤¿à¤°à¤¿à¤¡à¥€à¤¹ à¤®à¤¾à¤°à¥à¤— à¤ªà¤° à¤ªà¤‚à¤œà¥€à¤•à¥ƒà¤¤ à¤¹à¥à¤ˆ',
-        timeLabel: '09:20 AM',
-        timestamp: now - 60 * 60_000,
-        type: 'register',
-      },
-    ],
-    notifications: [
-      {
-        id: 'notif-1',
-        title: 'Bus JH01XY3021 is running behind schedule by 15 mins.',
-        titleHi: 'à¤¬à¤¸ JH01XY3021 à¤¨à¤¿à¤°à¥à¤§à¤¾à¤°à¤¿à¤¤ à¤¸à¤®à¤¯ à¤¸à¥‡ 15 à¤®à¤¿à¤¨à¤Ÿ à¤¦à¥‡à¤°à¥€ à¤¸à¥‡ à¤šà¤² à¤°à¤¹à¥€ à¤¹à¥ˆà¥¤',
-        subtitle: 'Route: Ranchi â†’ Bokaro',
-        subtitleHi: 'à¤®à¤¾à¤°à¥à¤—: à¤°à¤¾à¤à¤šà¥€ â†’ à¤¬à¥‹à¤•à¤¾à¤°à¥‹',
-        timeLabel: '10:10 AM',
-        severity: 'warning',
-        read: false,
-        busNumber: 'JH01XY3021',
-      },
-      {
-        id: 'notif-2',
-        title: 'Bus JH01CT6699 is idle for more than 30 mins.',
-        titleHi: 'à¤¬à¤¸ JH01CT6699 30 à¤®à¤¿à¤¨à¤Ÿ à¤¸à¥‡ à¤…à¤§à¤¿à¤• à¤¸à¤®à¤¯ à¤¸à¥‡ à¤¨à¤¿à¤·à¥à¤•à¥à¤°à¤¿à¤¯ à¤¹à¥ˆà¥¤',
-        subtitle: 'Please check driver readiness or bay dispatch.',
-        subtitleHi: 'à¤•à¥ƒà¤ªà¤¯à¤¾ à¤šà¤¾à¤²à¤• à¤•à¥€ à¤¤à¥ˆà¤¯à¤¾à¤°à¥€ à¤”à¤° à¤ªà¥à¤°à¤¸à¥à¤¥à¤¾à¤¨ à¤¸à¥à¤¥à¤¿à¤¤à¤¿ à¤•à¥€ à¤œà¤¾à¤à¤š à¤•à¤°à¥‡à¤‚à¥¤',
-        timeLabel: '09:45 AM',
-        severity: 'info',
-        read: false,
-        busNumber: 'JH01CT6699',
-      },
-    ],
-    settings: {
-      delayAlertMin: 15,
-      offlineAlertMin: 30,
-      autoSyncMap: true,
-      dispatchPhone: '+91 98765 33445',
-    },
-  };
-}
+
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
@@ -396,6 +195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [account, setAccountState] = useState<Account | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+
 
   const [activePage, setActivePageState] = useState<PageView>('home');
   const [isSiteMaximized, setSiteMaximized] = useState(false);
@@ -417,11 +217,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const saved = JSON.parse(localStorage.getItem(`${OPERATOR_PREFIX}${account.email}`) || 'null');
       if (saved) return saved;
-      if (account.role === 'Operator' && account.email === 'operator@whereismybus.in') {
-        const starter = createStarterOperatorData();
-        localStorage.setItem(`${OPERATOR_PREFIX}${account.email}`, JSON.stringify(starter));
-        return starter;
-      }
       return { companyName: '', buses: [], drivers: [], schedules: [] };
     } catch {
       return { companyName: '', buses: [], drivers: [], schedules: [] };
@@ -438,8 +233,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [driverGpsCoords, setDriverGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsEnabled, setGpsEnabled] = useState(false);
+const [gpsAcquiring, setGpsAcquiring] = useState(false);
+const [gpsStatus, setGpsStatus] = useState('GPS off');
+const [gpsLastUpdatedAt, setGpsLastUpdatedAt] = useState<number | null>(null);
+const [gpsFixReceived, setGpsFixReceived] = useState(false);
+
+const gpsWatchIdRef = useRef<number | null>(null);
+const gpsTripActiveRef = useRef(false);
+const gpsUploadInFlightRef = useRef(false);
+const gpsLastSentAtRef = useRef(0);
   const [completedTripCount, setCompletedTripCount] = useState<number>(() => countCompletedTrips());
   const [operatorVersion, setOperatorVersion] = useState(0);
+  const [liveTrips, setLiveTrips] = useState<PassengerLiveTrip[]>([]);
+  const [scheduledBuses, setScheduledBuses] = useState<PassengerScheduledBus[]>([]);
+
+  useEffect(() => {
+  const canViewLiveTrips =
+    account?.role === 'Passenger' ||
+    account?.role === 'Admin';
+
+  if (!account || !canViewLiveTrips) {
+    setLiveTrips([]);
+    return;
+  }
+
+  let isMounted = true;
+  let requestInFlight = false;
+
+  const loadLiveTrips = async () => {
+    if (requestInFlight) return;
+
+    requestInFlight = true;
+
+    try {
+      const user = auth.currentUser;
+
+      if (!user || user.uid !== account.uid) {
+        if (isMounted) setLiveTrips([]);
+        return;
+      }
+
+      const token = await user.getIdToken();
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/passenger/live-trips`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || `Live trips request failed (${response.status}).`
+        );
+      }
+
+      if (isMounted) {
+        setLiveTrips(Array.isArray(data.trips) ? data.trips : []);
+      }
+    } catch (error) {
+      console.error('Unable to load passenger live trips:', error);
+    } finally {
+      requestInFlight = false;
+    }
+  };
+
+  void loadLiveTrips();
+
+  const intervalId = window.setInterval(() => {
+    void loadLiveTrips();
+  }, 3000);
+
+  return () => {
+    isMounted = false;
+    window.clearInterval(intervalId);
+  };
+}, [account?.uid, account?.role]);
+
+  // Load published Operator schedules for Passenger search.
+  useEffect(() => {
+    const canViewSchedules =
+      account?.role === 'Passenger' ||
+      account?.role === 'Admin';
+
+    if (!account || !canViewSchedules) {
+      setScheduledBuses([]);
+      return;
+    }
+
+    let isMounted = true;
+    let requestInFlight = false;
+
+    const loadScheduledBuses = async () => {
+      if (requestInFlight) return;
+
+      requestInFlight = true;
+
+      try {
+        const user = auth.currentUser;
+
+        if (!user || user.uid !== account.uid) {
+          if (isMounted) setScheduledBuses([]);
+          return;
+        }
+
+        const token = await user.getIdToken();
+
+        const response = await fetch(
+          `${API_BASE_URL}/api/passenger/scheduled-buses`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          throw new Error(
+            data.error ||
+              `Scheduled buses request failed (${response.status}).`
+          );
+        }
+
+        if (isMounted) {
+          setScheduledBuses(
+            Array.isArray(data.buses) ? data.buses : []
+          );
+        }
+      } catch (error) {
+        console.error('Unable to load passenger scheduled buses:', error);
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    void loadScheduledBuses();
+
+    const intervalId = window.setInterval(() => {
+      void loadScheduledBuses();
+    }, 60000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [account?.uid, account?.role]);
 
   // Sync theme on <html>
   useEffect(() => {
@@ -528,12 +475,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthPrompt(false);
       localStorage.setItem('wmb-account', JSON.stringify(next));
       try {
-        let op = JSON.parse(localStorage.getItem(`${OPERATOR_PREFIX}${next.email}`) || 'null');
-        if (!op && next.role === 'Operator' && next.email === 'operator@whereismybus.in') {
-          op = createStarterOperatorData();
-          localStorage.setItem(`${OPERATOR_PREFIX}${next.email}`, JSON.stringify(op));
-        }
-        setOperatorData(op || { companyName: '', buses: [], drivers: [], schedules: [] });
+        const op = JSON.parse(localStorage.getItem(`${OPERATOR_PREFIX}${next.email}`) || 'null');
+setOperatorData(op || { companyName: '', buses: [], drivers: [], schedules: [] });
         setOperatorVersion((v) => v + 1);
         const trip = JSON.parse(localStorage.getItem(`wmb-active-trip:${next.email}`) || 'null');
         setDriverTrip(trip || null);
@@ -541,6 +484,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // ignore
       }
     } else {
+      stopDriverGps();
       localStorage.removeItem('wmb-account');
     }
   };
@@ -659,12 +603,154 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const stopDriverGps = () => {
+  if (gpsWatchIdRef.current !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+  }
+
+  gpsWatchIdRef.current = null;
+  gpsTripActiveRef.current = false;
+  gpsUploadInFlightRef.current = false;
+  gpsLastSentAtRef.current = 0;
+
+  setGpsEnabled(false);
+  setGpsAcquiring(false);
+  setGpsFixReceived(false);
+  setGpsLastUpdatedAt(null);
+  setDriverGpsCoords(null);
+  setGpsStatus('GPS off');
+};
+
+const sendProviderGpsUpdate = async (
+  lat: number,
+  lng: number,
+  speed: number | null,
+  heading: number | null,
+  force = false
+) => {
+  if (!gpsTripActiveRef.current || gpsUploadInFlightRef.current) return;
+
+  if (!force && Date.now() - gpsLastSentAtRef.current < 3000) {
+    return;
+  }
+
+  const user = auth.currentUser;
+  if (!user) return;
+
+  gpsUploadInFlightRef.current = true;
+  gpsLastSentAtRef.current = Date.now();
+
+  try {
+    const token = await user.getIdToken();
+
+    const response = await fetch(`${API_BASE_URL}/api/driver/trips/location`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ lat, lng, speed, heading }),
+    });
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `GPS update failed (${response.status}).`);
+    }
+  } catch (error) {
+    console.error('Provider GPS update failed:', error);
+    setGpsStatus(
+      error instanceof Error ? error.message : 'Unable to update live GPS.'
+    );
+  } finally {
+    gpsUploadInFlightRef.current = false;
+  }
+};
+
+const startDriverGps = (highAccuracy: boolean) => {
+  if (gpsWatchIdRef.current !== null) return;
+
+  if (!navigator.geolocation) {
+    setGpsEnabled(false);
+    setGpsAcquiring(false);
+    setGpsFixReceived(false);
+    setGpsStatus('Geolocation is not supported by this browser.');
+    return;
+  }
+
+  setGpsFixReceived(false);
+  setGpsEnabled(false);
+  setGpsAcquiring(true);
+  setGpsLastUpdatedAt(null);
+  setDriverGpsCoords(null);
+  setGpsStatus('Acquiring genuine GPS location...');
+
+  const watchId = navigator.geolocation.watchPosition(
+    (position) => {
+      const lat = position.coords.latitude;
+      const lng = position.coords.longitude;
+
+      setDriverGpsCoords({ lat, lng });
+      setGpsLastUpdatedAt(Date.now());
+      setGpsFixReceived(true);
+      setGpsEnabled(true);
+      setGpsAcquiring(false);
+      setGpsStatus(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+
+      if (gpsTripActiveRef.current) {
+        void sendProviderGpsUpdate(
+          lat,
+          lng,
+          position.coords.speed,
+          position.coords.heading
+        );
+      }
+    },
+    (error) => {
+      if (gpsWatchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      }
+
+      gpsWatchIdRef.current = null;
+      setGpsEnabled(false);
+      setGpsAcquiring(false);
+      setGpsFixReceived(false);
+      setGpsLastUpdatedAt(null);
+      setDriverGpsCoords(null);
+
+      setGpsStatus(
+        error.code === error.PERMISSION_DENIED
+          ? 'Location permission denied'
+          : 'Unable to obtain GPS location'
+      );
+    },
+    {
+      enableHighAccuracy: highAccuracy,
+      maximumAge: 0,
+      timeout: 15000,
+    }
+  );
+
+  gpsWatchIdRef.current = watchId;
+};
+
   const startDriverTrip = (busNumber: string) => {
     if (!account) return;
     const trip: DriverTrip = { busNumber, startedAt: Date.now() };
     localStorage.setItem(`wmb-active-trip:${account.email}`, JSON.stringify(trip));
     localStorage.setItem(`wmb-selected-bus:${account.email}`, busNumber);
     setDriverTrip(trip);
+    gpsTripActiveRef.current = true;
+gpsLastSentAtRef.current = 0;
+
+if (driverGpsCoords) {
+  void sendProviderGpsUpdate(
+    driverGpsCoords.lat,
+    driverGpsCoords.lng,
+    null,
+    null,
+    true
+  );
+}
 
     // Automatically ensure driver is listed under all operator rosters for this bus
     try {
@@ -712,19 +798,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
     localStorage.removeItem(`wmb-active-trip:${account.email}`);
+    stopDriverGps();
     setDriverTrip(null);
     setDriverGpsCoords(null);
     setCompletedTripCount(countCompletedTrips());
   };
 
   // Merge initial stops & routes with any operator-created schedules
-  const { stops, routes, extraSimBuses } = useMemo(() => {
+  const { stops, routes,} = useMemo(() => {
     const allStops = [...INITIAL_STOPS];
-    const allRoutes = [...INITIAL_ROUTES];
-    const extraBuses: Omit<
-      SimulatedBus,
-      'lat' | 'lng' | 'headingDeg' | 'nextStopId' | 'etaToNextStopMin' | 'lastUpdatedAt'
-    >[] = [];
+    const allRoutes: BusRoute[] = [];
+    
 
     const records = readAllOperatorRecords();
     const findOrCreateStop = (name: string, indexSeed: number): StopLocation => {
@@ -783,83 +867,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isOperatorAdded: true,
         });
 
-        extraBuses.push({
-          id: `op-bus-${sched.id}`,
-          busName: bus.route || bus.number,
-          busNameHi: bus.route || bus.number,
-          number: bus.number,
-          routeId,
-          cityId: fromStop.cityId,
-          progress: 0.25,
-          direction: 1,
-          speedPerSec: 0.0045,
-          speedKmh: 28,
-          occupancy: 'Seats Available',
-          status: 'On Time',
-        });
+        
       }
     }
 
-    return { stops: allStops, routes: allRoutes, extraSimBuses: extraBuses };
+    return { stops: allStops, routes: allRoutes};
   }, [operatorVersion]);
 
   const stopsById = useMemo(() => new Map(stops.map((s) => [s.id, s])), [stops]);
   const routesById = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
 
   // Live bus state
-  const [buses, setBuses] = useState<SimulatedBus[]>(() => {
-    const now = Date.now();
-    return [...INITIAL_SIMULATED_BUSES].map((b) => {
-      const route = INITIAL_ROUTES.find((r) => r.id === b.routeId)!;
-      const pt = getPointAlongRoute(route.path, b.progress, b.direction);
-      const next = computeBusNextStop(b, route, new Map(INITIAL_STOPS.map((s) => [s.id, s])));
-      return {
-        ...b,
-        lat: pt.lat,
-        lng: pt.lng,
-        headingDeg: pt.headingDeg,
-        nextStopId: next.nextStopId,
-        etaToNextStopMin: next.etaMinutes,
-        lastUpdatedAt: now,
-      };
-    });
-  });
+  const [buses, setBuses] = useState<SimulatedBus[]>([]);
 
-  // Sync extra operator buses when operator schedules change
-  useEffect(() => {
-    setBuses((prev) => {
-      const baseBuses = prev.filter((b) => !b.id.startsWith('op-bus-'));
-      const now = Date.now();
-      const added: SimulatedBus[] = extraSimBuses.map((eb) => {
-        const existing = prev.find((p) => p.id === eb.id);
-        if (existing) return existing;
-        const route = routesById.get(eb.routeId);
-        if (!route) {
-          return {
-            ...eb,
-            lat: 22.8046,
-            lng: 86.2029,
-            headingDeg: 0,
-            nextStopId: '',
-            etaToNextStopMin: 2,
-            lastUpdatedAt: now,
-          };
-        }
-        const pt = getPointAlongRoute(route.path, eb.progress, eb.direction);
-        const next = computeBusNextStop(eb, route, stopsById);
-        return {
-          ...eb,
-          lat: pt.lat,
-          lng: pt.lng,
-          headingDeg: pt.headingDeg,
-          nextStopId: next.nextStopId,
-          etaToNextStopMin: next.etaMinutes,
-          lastUpdatedAt: now,
-        };
-      });
-      return [...baseBuses, ...added];
-    });
-  }, [extraSimBuses, routesById, stopsById]);
+  
 
   // Live simulation loop (updates every 900ms)
   useEffect(() => {
@@ -991,6 +1012,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFollowSelectedBus,
         account,
         setAccount,
+        liveTrips,
+        scheduledBuses,
         logout,
         operatorData,
         saveOperatorData,
@@ -999,6 +1022,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         endDriverTrip,
         driverGpsCoords,
         setDriverGpsCoords,
+        gpsEnabled,
+        gpsAcquiring,
+        gpsStatus,
+        gpsLastUpdatedAt,
+        gpsFixReceived,
+        startDriverGps,
+        stopDriverGps,
         completedTripCount,
         jumpToBusOnMap,
         selectBusByNumber,

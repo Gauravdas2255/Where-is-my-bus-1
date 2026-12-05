@@ -189,6 +189,12 @@ async function requireFirebaseUser(req, res, next) {
       name: profile.name || '',
       companyId: profile.companyId || null,
       assignedBusId: profile.assignedBusId || null,
+      permissions:
+        profile.permissions &&
+        typeof profile.permissions === 'object' &&
+        !Array.isArray(profile.permissions)
+          ? profile.permissions
+          : {},
       isAdmin: decodedToken.admin === true,
     };
 
@@ -209,6 +215,49 @@ function requireAdmin(req, res, next) {
   ) {
     return res.status(403).json({
       error: 'Admin access required.',
+    });
+  }
+
+  next();
+}
+
+// Require an explicitly granted permission.
+function requirePermission(permission) {
+  return (req, res, next) => {
+    if (req.authUser?.permissions?.[permission] !== true) {
+      return res.status(403).json({
+        error: 'Permission not granted. Please contact Admin.',
+      });
+    }
+
+    next();
+  };
+}
+
+
+// Require route permission for route changes and bus permission for other edits.
+function requireBusUpdatePermissions(req, res, next) {
+  const body = req.body || {};
+  const fields = Object.keys(body);
+
+  const changesRoute = fields.includes('route');
+  const changesBusDetails = fields.some((field) => field !== 'route');
+
+  if (
+    changesBusDetails &&
+    req.authUser?.permissions?.manageBuses !== true
+  ) {
+    return res.status(403).json({
+      error: 'Permission not granted. Please contact Admin.',
+    });
+  }
+
+  if (
+    changesRoute &&
+    req.authUser?.permissions?.manageRoutes !== true
+  ) {
+    return res.status(403).json({
+      error: 'Permission not granted. Please contact Admin.',
     });
   }
 
@@ -309,6 +358,69 @@ app.get(
   }
 );
 
+
+// List approved Driver and Operator accounts for permission management.
+app.get(
+  '/api/admin/approved-users',
+  requireFirebaseUser,
+  requireAdmin,
+  async (req, res, next) => {
+    try {
+      const snapshot = await adminDb
+        .collection('users')
+        .where('status', '==', 'active')
+        .get();
+
+      const users = snapshot.docs
+        .map((document) => {
+          const profile = document.data();
+          const role = profile.role;
+
+          const allowedPermissions =
+            role === 'Driver'
+              ? ['startTrips', 'endTrips', 'shareLiveGps']
+              : role === 'Operator'
+                ? ['manageBuses', 'manageRoutes', 'assignDrivers']
+                : [];
+
+          const existingPermissions =
+            profile.permissions &&
+            typeof profile.permissions === 'object' &&
+            !Array.isArray(profile.permissions)
+              ? profile.permissions
+              : {};
+
+          const permissions = Object.fromEntries(
+            allowedPermissions.map((key) => [
+              key,
+              existingPermissions[key] === true,
+            ])
+          );
+
+          return {
+            uid: document.id,
+            name: profile.name || '',
+            email: profile.email || '',
+            phone: profile.phone || '',
+            role,
+            companyName: profile.companyName || '',
+            assignedBusId:
+              typeof profile.assignedBusId === 'string'
+                ? profile.assignedBusId
+                : '',
+            permissions,
+          };
+        })
+        .filter((user) =>
+          ['Driver', 'Operator'].includes(user.role)
+        );
+
+      res.json({ users });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 // Correct company information for a pending Driver.
 app.post(
   '/api/admin/users/:uid/company',
@@ -545,6 +657,178 @@ app.post(
 );
 
 
+// Update permissions for an approved Driver or Operator.
+app.patch(
+  '/api/admin/users/:uid/permissions',
+  requireFirebaseUser,
+  requireAdmin,
+  async (req, res, next) => {
+    try {
+      const uid = req.params.uid;
+
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
+        return res.status(400).json({
+          error: 'Invalid user ID.',
+        });
+      }
+
+      const requested = req.body?.permissions;
+
+      if (
+        !requested ||
+        typeof requested !== 'object' ||
+        Array.isArray(requested)
+      ) {
+        return res.status(400).json({
+          error: 'A permissions object is required.',
+        });
+      }
+
+      const userRef = adminDb.collection('users').doc(uid);
+
+      const result = await adminDb.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(userRef);
+
+        if (!snapshot.exists) {
+          return {
+            status: 404,
+            body: { error: 'User not found.' },
+          };
+        }
+
+        const profile = snapshot.data();
+
+        if (
+          !['Driver', 'Operator'].includes(profile.role) ||
+          profile.status !== 'active'
+        ) {
+          return {
+            status: 409,
+            body: {
+              error: 'Permissions can only be managed for approved Drivers and Operators.',
+            },
+          };
+        }
+
+        const allowedPermissions =
+          profile.role === 'Driver'
+            ? ['startTrips', 'endTrips', 'shareLiveGps']
+            : ['manageBuses', 'manageRoutes', 'assignDrivers'];
+
+        const requestedKeys = Object.keys(requested);
+
+        if (
+          requestedKeys.length === 0 ||
+          requestedKeys.some(
+            (key) =>
+              !allowedPermissions.includes(key) ||
+              typeof requested[key] !== 'boolean'
+          )
+        ) {
+          return {
+            status: 400,
+            body: {
+              error: 'Invalid permission name or value for this account role.',
+              allowedPermissions,
+            },
+          };
+        }
+
+        const existingPermissions =
+          profile.permissions &&
+          typeof profile.permissions === 'object' &&
+          !Array.isArray(profile.permissions)
+            ? profile.permissions
+            : {};
+
+        const updatedPermissions = {};
+
+        for (const permission of allowedPermissions) {
+          updatedPermissions[permission] =
+            typeof existingPermissions[permission] === 'boolean'
+              ? existingPermissions[permission]
+              : false;
+        }
+
+        Object.assign(updatedPermissions, requested);
+
+        transaction.update(userRef, {
+          permissions: updatedPermissions,
+          permissionsUpdatedAt: FieldValue.serverTimestamp(),
+          permissionsUpdatedBy: req.authUser.uid,
+        });
+
+        return {
+          status: 200,
+          body: {
+            success: true,
+            message: 'User permissions updated successfully.',
+            uid,
+            role: profile.role,
+            permissions: updatedPermissions,
+          },
+          cleanup:
+            profile.role === 'Driver' &&
+            (
+              updatedPermissions.startTrips !== true ||
+              updatedPermissions.shareLiveGps !== true
+            )
+              ? {
+                  driverUid: uid,
+                  busId:
+                    typeof profile.assignedBusId === 'string'
+                      ? profile.assignedBusId
+                      : null,
+                }
+              : null,
+        };
+      });
+
+      let liveTripCleanup = 'not-needed';
+
+      if (result.status === 200 && result.cleanup) {
+        const busId = result.cleanup.busId;
+
+        if (!busId) {
+          liveTripCleanup = 'no-assigned-bus';
+        } else if (!adminRtdb) {
+          liveTripCleanup = 'database-unavailable';
+        } else {
+          try {
+            const tripRef = adminRtdb.ref(`liveTrips/${busId}`);
+            const tripSnapshot = await tripRef.get();
+
+            if (
+              tripSnapshot.exists() &&
+              tripSnapshot.val().isActive === true &&
+              tripSnapshot.val().driverUid === result.cleanup.driverUid
+            ) {
+              await tripRef.remove();
+              liveTripCleanup = 'removed';
+            } else {
+              liveTripCleanup = 'no-matching-active-trip';
+            }
+          } catch (cleanupError) {
+            console.error(
+              'Failed to clean up revoked Driver live trip:',
+              cleanupError.message
+            );
+            liveTripCleanup = 'failed';
+          }
+        }
+      }
+
+      return res.status(result.status).json({
+        ...result.body,
+        liveTripCleanup,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+
 // Provision a company for an already-approved Operator.
 app.post(
   '/api/admin/operators/:uid/provision-company',
@@ -746,6 +1030,8 @@ app.post(
   '/api/operator/buses',
   requireFirebaseUser,
   requireOperatorCompany,
+  requirePermission('manageBuses'),
+  requirePermission('manageRoutes'),
   async (req, res, next) => {
     try {
       const {
@@ -886,6 +1172,7 @@ app.patch(
   '/api/operator/buses/:busId',
   requireFirebaseUser,
   requireOperatorCompany,
+  requireBusUpdatePermissions,
   async (req, res, next) => {
     try {
       const busId = req.params.busId;
@@ -1015,6 +1302,7 @@ app.delete(
   '/api/operator/buses/:busId',
   requireFirebaseUser,
   requireOperatorCompany,
+  requirePermission('manageBuses'),
   async (req, res, next) => {
     try {
       const busId = req.params.busId;
@@ -1083,6 +1371,661 @@ app.delete(
   }
 );
 
+
+// ==========================================
+// OPERATOR ROUTE MANAGEMENT — FIRESTORE
+// ==========================================
+
+// List routes belonging to the authenticated Operator's company.
+app.get(
+  '/api/operator/routes',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  async (req, res, next) => {
+    try {
+      const snapshot = await req.operatorCompanyRef
+        .collection('routes')
+        .get();
+
+      const routes = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      return res.json({ success: true, routes });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Create a route for the authenticated Operator's company.
+app.post(
+  '/api/operator/routes',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const {
+        id,
+        code,
+        name,
+        origin,
+        destination,
+        stops,
+        stopsCount,
+        distanceKm,
+        fare,
+        color,
+        isActive,
+      } = req.body || {};
+
+      if (
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{3,100}$/.test(id) ||
+        !String(code || '').trim() ||
+        !String(name || '').trim() ||
+        !String(origin || '').trim() ||
+        !String(destination || '').trim() ||
+        String(origin).trim().toLowerCase() ===
+          String(destination).trim().toLowerCase()
+      ) {
+        return res.status(400).json({
+          error: 'Please provide a valid route ID, code, name, origin and destination.',
+        });
+      }
+
+            
+            const orderedStops = Array.isArray(stops)
+        ? stops.map((stop) => String(stop || '').trim())
+        : [];
+        const parsedStops = orderedStops.length;
+
+      const normalizeStop = (value) =>
+        String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+      const normalizedStops = orderedStops.map(normalizeStop);
+
+      if (
+        orderedStops.length < 2 ||
+        orderedStops.length > 40 ||
+        normalizedStops.some((stop) => !stop) ||
+        new Set(normalizedStops).size !== normalizedStops.length ||
+        normalizedStops[0] !== normalizeStop(origin) ||
+        normalizedStops[orderedStops.length - 1] !== normalizeStop(destination)
+      ) {
+        return res.status(400).json({
+          error: 'Enter 2–40 unique ordered stops. First and last must match route origin and destination.',
+        });
+      }
+      const parsedDistance = Number(distanceKm);
+      const parsedFare = Number(fare);
+
+      if (
+        !Number.isInteger(parsedStops) ||
+        parsedStops < 2 ||
+        !Number.isFinite(parsedDistance) ||
+        parsedDistance <= 0 ||
+        !Number.isFinite(parsedFare) ||
+        parsedFare < 0
+      ) {
+        return res.status(400).json({
+          error: 'Invalid route stops, distance or fare.',
+        });
+      }
+
+      const routeRef = req.operatorCompanyRef
+        .collection('routes')
+        .doc(id);
+
+      const routeData = {
+        code: String(code).trim().toUpperCase(),
+        name: String(name).trim(),
+        origin: String(origin).trim(),
+        destination: String(destination).trim(),
+        stops: orderedStops,
+        stopsCount: parsedStops,
+        distanceKm: parsedDistance,
+        fare: parsedFare,
+        color: /^#[0-9a-fA-F]{6}$/.test(String(color || ''))
+          ? color
+          : '#d97706',
+        isActive: isActive !== false,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+
+      await adminDb.runTransaction(async (transaction) => {
+        const existing = await transaction.get(routeRef);
+
+        if (existing.exists) {
+          const error = new Error('A route with this ID already exists.');
+          error.status = 409;
+          throw error;
+        }
+
+        transaction.create(routeRef, routeData);
+      });
+
+      return res.status(201).json({
+        success: true,
+        route: { id, ...routeData },
+      });
+    } catch (error) {
+      if (error.status === 409) {
+        return res.status(409).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
+
+// Update a route belonging to the authenticated Operator's company.
+app.patch(
+  '/api/operator/routes/:routeId',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const { routeId } = req.params;
+      const allowed = [
+        'code',
+        'name',
+        'origin',
+        'destination',
+        'stops',
+        'stopsCount',
+        'distanceKm',
+        'fare',
+        'color',
+        'isActive',
+      ];
+
+      const updates = {};
+
+      for (const key of allowed) {
+        if (req.body?.[key] !== undefined) {
+          updates[key] = req.body[key];
+        }
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: 'No valid route updates provided.' });
+      }
+
+      if (
+        updates.code !== undefined &&
+        !String(updates.code).trim()
+      ) {
+        return res.status(400).json({ error: 'Route code cannot be empty.' });
+      }
+
+      if (
+        updates.name !== undefined &&
+        !String(updates.name).trim()
+      ) {
+        return res.status(400).json({ error: 'Route name cannot be empty.' });
+      }
+
+      if (
+        updates.origin !== undefined &&
+        !String(updates.origin).trim()
+      ) {
+        return res.status(400).json({ error: 'Route origin cannot be empty.' });
+      }
+
+      if (
+        updates.destination !== undefined &&
+        !String(updates.destination).trim()
+      ) {
+        return res.status(400).json({ error: 'Route destination cannot be empty.' });
+      }
+
+      if (
+        updates.stopsCount !== undefined &&
+        (!Number.isInteger(Number(updates.stopsCount)) ||
+          Number(updates.stopsCount) < 2)
+      ) {
+        return res.status(400).json({ error: 'Invalid route stop count.' });
+      }
+
+      if (
+        updates.distanceKm !== undefined &&
+        (!Number.isFinite(Number(updates.distanceKm)) ||
+          Number(updates.distanceKm) <= 0)
+      ) {
+        return res.status(400).json({ error: 'Invalid route distance.' });
+      }
+
+      if (
+        updates.fare !== undefined &&
+        (!Number.isFinite(Number(updates.fare)) ||
+          Number(updates.fare) < 0)
+      ) {
+        return res.status(400).json({ error: 'Invalid route fare.' });
+      }
+
+      if (
+        updates.color !== undefined &&
+        !/^#[0-9a-fA-F]{6}$/.test(String(updates.color))
+      ) {
+        return res.status(400).json({ error: 'Invalid route color.' });
+      }
+
+      if (
+        updates.isActive !== undefined &&
+        typeof updates.isActive !== 'boolean'
+      ) {
+        return res.status(400).json({ error: 'Invalid route status.' });
+      }
+
+      if (updates.code !== undefined) {
+        updates.code = String(updates.code).trim().toUpperCase();
+      }
+
+      for (const key of ['name', 'origin', 'destination']) {
+        if (updates[key] !== undefined) {
+          updates[key] = String(updates[key]).trim();
+        }
+      }
+
+      for (const key of ['stopsCount', 'distanceKm', 'fare']) {
+        if (updates[key] !== undefined) {
+          updates[key] = Number(updates[key]);
+        }
+      }
+
+      const routeRef = req.operatorCompanyRef
+        .collection('routes')
+        .doc(routeId);
+
+      const snapshot = await routeRef.get();
+
+      if (!snapshot.exists) {
+        return res.status(404).json({ error: 'Route not found.' });
+      }
+
+      const nextOrigin = updates.origin ?? snapshot.data().origin;
+      const nextDestination =
+        updates.destination ?? snapshot.data().destination;
+
+      if (
+        String(nextOrigin).trim().toLowerCase() ===
+        String(nextDestination).trim().toLowerCase()
+      ) {
+        return res.status(400).json({
+          error: 'Route origin and destination must be different.',
+        });
+      }
+
+            
+            const existingStops = Array.isArray(snapshot.data().stops)
+        ? snapshot.data().stops
+        : [];
+
+      const normalizeStop = (value) =>
+        String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+      if (updates.stops !== undefined) {
+        if (!Array.isArray(updates.stops)) {
+          return res.status(400).json({ error: 'Route stops must be an array.' });
+        }
+
+        const orderedStops = updates.stops.map((stop) =>
+          String(stop || '').trim()
+        );
+        const normalizedStops = orderedStops.map(normalizeStop);
+
+        if (
+          orderedStops.length < 2 ||
+          orderedStops.length > 40 ||
+          normalizedStops.some((stop) => !stop) ||
+          new Set(normalizedStops).size !== normalizedStops.length ||
+          normalizedStops[0] !== normalizeStop(nextOrigin) ||
+          normalizedStops[orderedStops.length - 1] !== normalizeStop(nextDestination)
+        ) {
+          return res.status(400).json({
+            error: 'Enter 2–40 unique ordered stops. First and last must match route origin and destination.',
+          });
+        }
+
+        updates.stops = orderedStops;
+        updates.stopsCount = orderedStops.length;
+      } else if (
+        existingStops.length >= 2 &&
+        (
+          normalizeStop(existingStops[0]) !== normalizeStop(nextOrigin) ||
+          normalizeStop(existingStops[existingStops.length - 1]) !== normalizeStop(nextDestination)
+        )
+      ) {
+        return res.status(400).json({
+          error: 'Update the ordered stops when changing route origin or destination.',
+        });
+      }
+      updates.updatedAt = FieldValue.serverTimestamp();
+      await routeRef.update(updates);
+
+      return res.json({ success: true, message: 'Route updated successfully.' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Delete a route only when no schedules are using it.
+app.delete(
+  '/api/operator/routes/:routeId',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const routeRef = req.operatorCompanyRef
+        .collection('routes')
+        .doc(req.params.routeId);
+
+      const result = await adminDb.runTransaction(async (transaction) => {
+        const routeSnapshot = await transaction.get(routeRef);
+
+        if (!routeSnapshot.exists) {
+          return { status: 404, error: 'Route not found.' };
+        }
+
+        const schedulesQuery = req.operatorCompanyRef
+          .collection('schedules')
+          .where('routeId', '==', req.params.routeId);
+
+        const schedulesSnapshot = await transaction.get(schedulesQuery);
+
+        if (!schedulesSnapshot.empty) {
+          return {
+            status: 409,
+            error: 'This route has schedules. Delete or reassign those schedules first.',
+          };
+        }
+
+        transaction.delete(routeRef);
+        return { status: 200 };
+      });
+
+      if (result.status !== 200) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.json({ success: true, message: 'Route deleted successfully.' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+
+// ==========================================
+// OPERATOR SCHEDULE MANAGEMENT — FIRESTORE
+// ==========================================
+
+// List schedules belonging to the authenticated Operator's company.
+app.get(
+  '/api/operator/schedules',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  async (req, res, next) => {
+    try {
+      const snapshot = await req.operatorCompanyRef
+        .collection('schedules')
+        .get();
+
+      const schedules = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      return res.json({ success: true, schedules });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Create a schedule linked to an existing company bus and route.
+app.post(
+  '/api/operator/schedules',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const {
+        id,
+        busNumber,
+        routeId,
+        from,
+        to,
+        departure,
+        reachTime,
+        destinationArrival,
+        frequency,
+        driverPhone,
+        isActive,
+      } = req.body || {};
+
+      const cleanedBusNumber =
+        typeof busNumber === 'string'
+          ? busNumber.toUpperCase().replace(/[^A-Z0-9]/g, '')
+          : '';
+
+      const validTime = (value) =>
+        typeof value === 'string' &&
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+      if (
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{3,100}$/.test(id) ||
+        !cleanedBusNumber ||
+        typeof routeId !== 'string' ||
+        !routeId.trim() ||
+        typeof from !== 'string' ||
+        !from.trim() ||
+        typeof to !== 'string' ||
+        !to.trim() ||
+        from.trim().toLowerCase() === to.trim().toLowerCase() ||
+        !validTime(departure) ||
+        !validTime(reachTime || destinationArrival)
+      ) {
+        return res.status(400).json({
+          error: 'Please provide valid bus, route, stops and schedule times.',
+        });
+      }
+
+      const parsedFrequency = Number(frequency);
+
+      if (
+        !Number.isInteger(parsedFrequency) ||
+        parsedFrequency < 1 ||
+        parsedFrequency > 1440
+      ) {
+        return res.status(400).json({
+          error: 'Schedule frequency must be between 1 and 1440 minutes.',
+        });
+      }
+
+      const cleanPhone =
+        typeof driverPhone === 'string' ? driverPhone.trim() : '';
+
+      if (cleanPhone.length > 20) {
+        return res.status(400).json({
+          error: 'Invalid driver phone number.',
+        });
+      }
+
+      const companyRef = req.operatorCompanyRef;
+      const busRef = companyRef.collection('buses').doc(cleanedBusNumber);
+      const routeRef = companyRef.collection('routes').doc(routeId.trim());
+      const scheduleRef = companyRef.collection('schedules').doc(id);
+
+      const result = await adminDb.runTransaction(async (transaction) => {
+        const [busSnapshot, routeSnapshot, scheduleSnapshot] =
+          await Promise.all([
+            transaction.get(busRef),
+            transaction.get(routeRef),
+            transaction.get(scheduleRef),
+          ]);
+
+        if (!busSnapshot.exists) {
+          return { status: 404, error: 'Bus not found in your company fleet.' };
+        }
+
+        if (!routeSnapshot.exists) {
+          return { status: 404, error: 'Route not found in your company.' };
+        }
+
+        if (!routeSnapshot.data().isActive) {
+          return { status: 400, error: 'This route is currently inactive.' };
+        }
+
+        if (scheduleSnapshot.exists) {
+          return { status: 409, error: 'Schedule ID already exists.' };
+        }
+
+        const route = routeSnapshot.data();
+
+const routeStops =
+  Array.isArray(route.stops) && route.stops.length >= 2
+    ? route.stops.map((stop) => String(stop || '').trim())
+    : [
+        String(route.origin || '').trim(),
+        String(route.destination || '').trim(),
+      ];
+
+const normalizeStop = (value) =>
+  String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const fromIndex = routeStops.findIndex(
+  (stop) => normalizeStop(stop) === normalizeStop(from)
+);
+
+const toIndex = routeStops.findIndex(
+  (stop) => normalizeStop(stop) === normalizeStop(to)
+);
+
+if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+  return {
+    status: 400,
+    error: 'Schedule From and To must be two different stops on the selected route.',
+  };
+}
+
+        const scheduleData = {
+          busNumber: cleanedBusNumber,
+          routeId: routeRef.id,
+          from: from.trim(),
+          to: to.trim(),
+          departure,
+          reachTime: reachTime || destinationArrival,
+          destinationArrival: destinationArrival || reachTime,
+          frequency: parsedFrequency,
+          driverPhone: cleanPhone,
+          isActive: isActive !== false,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+
+        transaction.create(scheduleRef, scheduleData);
+
+        return {
+          status: 201,
+          schedule: { id, ...scheduleData },
+        };
+      });
+
+      if (result.status !== 201) {
+        return res.status(result.status).json({ error: result.error });
+      }
+
+      return res.status(201).json({
+        success: true,
+        schedule: result.schedule,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Change the active status of a schedule.
+app.patch(
+  '/api/operator/schedules/:scheduleId',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const { isActive } = req.body || {};
+
+      if (typeof isActive !== 'boolean') {
+        return res.status(400).json({
+          error: 'A valid schedule status is required.',
+        });
+      }
+
+      const scheduleRef = req.operatorCompanyRef
+        .collection('schedules')
+        .doc(req.params.scheduleId);
+
+      const snapshot = await scheduleRef.get();
+
+      if (!snapshot.exists) {
+        return res.status(404).json({ error: 'Schedule not found.' });
+      }
+
+      await scheduleRef.update({
+        isActive,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return res.json({
+        success: true,
+        message: 'Schedule status updated.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Delete a schedule belonging to the authenticated Operator's company.
+app.delete(
+  '/api/operator/schedules/:scheduleId',
+  requireFirebaseUser,
+  requireOperatorCompany,
+  requirePermission('manageRoutes'),
+  async (req, res, next) => {
+    try {
+      const scheduleRef = req.operatorCompanyRef
+        .collection('schedules')
+        .doc(req.params.scheduleId);
+
+      const snapshot = await scheduleRef.get();
+
+      if (!snapshot.exists) {
+        return res.status(404).json({ error: 'Schedule not found.' });
+      }
+
+      await scheduleRef.delete();
+
+      return res.json({
+        success: true,
+        message: 'Schedule deleted successfully.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+
 // List active Drivers belonging to the authenticated Operator's company.
 app.get(
   '/api/operator/drivers',
@@ -1129,6 +2072,7 @@ app.post(
   '/api/operator/buses/:busId/assign',
   requireFirebaseUser,
   requireOperatorCompany,
+  requirePermission('assignDrivers'),
   async (req, res, next) => {
     try {
       const busId = req.params.busId;
@@ -1258,6 +2202,7 @@ app.delete(
   '/api/operator/buses/:busId/assign',
   requireFirebaseUser,
   requireOperatorCompany,
+  requirePermission('assignDrivers'),
   async (req, res, next) => {
     try {
       const busId = req.params.busId;
@@ -1394,19 +2339,100 @@ async function getAssignedDriverBus(req) {
     };
   }
 
-  return {
+   return {
     busId: assignedBusId,
     bus,
     companyId,
+    companyName: companySnapshot.data().companyName || '',
     uid,
   };
 }
+// Return the authenticated Driver's database-verified company and bus.
+app.get(
+  '/api/driver/profile',
+  requireFirebaseUser,
+  async (req, res, next) => {
+    try {
+      const assigned = await getAssignedDriverBus(req);
+
+      if (assigned.error) {
+        return res.status(assigned.status).json({
+          error: assigned.error,
+        });
+      }
+
+      res.json({
+        profile: {
+          uid: assigned.uid,
+          companyId: assigned.companyId,
+          companyName: assigned.companyName,
+          assignedBusId: assigned.busId,
+          busNumber: assigned.bus.number || assigned.busId,
+          route: assigned.bus.route || '',
+          busType: assigned.bus.busType || '',
+          capacity: assigned.bus.capacity || null,
+          status: assigned.bus.status || '',
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+
+// Verify whether the authenticated Driver has an active trip.
+app.get(
+  '/api/driver/trips/active',
+  requireFirebaseUser,
+  async (req, res, next) => {
+    try {
+      if (!adminRtdb) {
+        return res.status(503).json({
+          error: 'Live tracking database is unavailable.',
+        });
+      }
+
+      const assigned = await getAssignedDriverBus(req);
+
+      if (assigned.error) {
+        return res.status(assigned.status).json({
+          error: assigned.error,
+        });
+      }
+
+      const { busId, bus, uid } = assigned;
+      const tripRef = adminRtdb.ref(`liveTrips/${busId}`);
+      const snapshot = await tripRef.get();
+
+      if (
+        !snapshot.exists() ||
+        snapshot.val().isActive !== true ||
+        snapshot.val().driverUid !== uid
+      ) {
+        return res.json({ active: false });
+      }
+
+      const trip = snapshot.val();
+
+      return res.json({
+        active: true,
+        busNumber: String(trip.busNumber || bus.number || busId),
+        startedAt:
+          typeof trip.startedAt === 'number' ? trip.startedAt : null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 
 // Start a trip for the Driver's assigned bus.
 app.post(
   '/api/driver/trips/start',
   requireFirebaseUser,
+  requirePermission('startTrips'),
   async (req, res, next) => {
     try {
       if (!adminRtdb) {
@@ -1471,6 +2497,7 @@ app.post(
 app.patch(
   '/api/driver/trips/location',
   requireFirebaseUser,
+  requirePermission('shareLiveGps'),
   async (req, res, next) => {
     try {
       if (!adminRtdb) {
@@ -1704,6 +2731,144 @@ app.get(
     }
   }
 );
+
+
+// Return published schedules from all active companies to Passengers.
+app.get(
+  '/api/passenger/scheduled-buses',
+  requireFirebaseUser,
+  async (req, res, next) => {
+    try {
+      if (
+        req.authUser.role !== 'Passenger' &&
+        !(req.authUser.role === 'Admin' && req.authUser.isAdmin === true)
+      ) {
+        return res.status(403).json({
+          error: 'Passenger access required.',
+        });
+      }
+
+      const companiesSnapshot = await adminDb
+        .collection('companies')
+        .where('status', '==', 'active')
+        .get();
+
+      const companyResults = await Promise.all(
+        companiesSnapshot.docs.map(async (companyDoc) => {
+          const companyRef = companyDoc.ref;
+
+          const [busesSnapshot, routesSnapshot, schedulesSnapshot] =
+            await Promise.all([
+              companyRef.collection('buses').get(),
+              companyRef.collection('routes').get(),
+              companyRef.collection('schedules').get(),
+            ]);
+
+          const busesByNumber = new Map(
+            busesSnapshot.docs.map((doc) => {
+              const bus = doc.data();
+              const number = String(bus.number || doc.id)
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, '');
+
+              return [number, { id: doc.id, ...bus }];
+            })
+          );
+
+          const routesById = new Map(
+            routesSnapshot.docs.map((doc) => [
+              doc.id,
+              { id: doc.id, ...doc.data() },
+            ])
+          );
+
+          const companyName =
+            typeof companyDoc.data().companyName === 'string'
+              ? companyDoc.data().companyName.trim()
+              : '';
+
+          return schedulesSnapshot.docs.flatMap((scheduleDoc) => {
+            const schedule = scheduleDoc.data();
+
+            if (schedule.isActive !== true) {
+              return [];
+            }
+
+            const busNumber = String(schedule.busNumber || '')
+              .toUpperCase()
+              .replace(/[^A-Z0-9]/g, '');
+
+            const bus = busesByNumber.get(busNumber);
+            const route = routesById.get(String(schedule.routeId || ''));
+
+            if (!bus || !route || route.isActive === false) {
+              return [];
+            }
+
+            // Idle buses can have isActive:false in the current bus schema.
+            // Exclude maintenance buses without hiding idle registered buses.
+            if (
+              String(bus.status || '').toLowerCase() === 'maintenance'
+            ) {
+              return [];
+            }
+
+            const fare = Number(route.fare);
+
+            return [{
+              companyId: companyDoc.id,
+              companyName,
+              busNumber,
+              busName: String(bus.route || bus.number || busNumber),
+              busType: String(bus.busType || 'Standard Coach'),
+              capacity:
+                Number.isFinite(Number(bus.capacity))
+                  ? Number(bus.capacity)
+                  : null,
+              busStatus: String(bus.status || 'Idle'),
+
+              routeId: route.id,
+              routeCode: String(route.code || ''),
+              routeName: String(route.name || ''),
+              origin: String(route.origin || ''),
+              destination: String(route.destination || ''),
+              stops: Array.isArray(route.stops) ? route.stops : [],
+              stopsCount: Number.isFinite(Number(route.stopsCount))
+              ? Number(route.stopsCount)
+               : null,
+              fare: Number.isFinite(fare) ? fare : null,
+              routeColor: String(route.color || '#d97706'),
+              distanceKm: Number.isFinite(Number(route.distanceKm))
+                ? Number(route.distanceKm)
+                : null,
+
+              scheduleId: scheduleDoc.id,
+              from: String(schedule.from || ''),
+              to: String(schedule.to || ''),
+              departure: String(schedule.departure || ''),
+              arrival: String(
+                schedule.reachTime || schedule.destinationArrival || ''
+              ),
+              frequency: Number(schedule.frequency) || null,
+            }];
+          });
+        })
+      );
+
+      const buses = companyResults
+        .flat()
+        .sort((a, b) => a.departure.localeCompare(b.departure));
+
+      return res.json({
+        success: true,
+        buses,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 
 // Unknown API routes.
 app.use('/api', (req, res) => {

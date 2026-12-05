@@ -34,7 +34,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DriverTrip } from '../types/transit';
-import { getCompanyOwnerRosters } from '../utils/fleetRegistry';
 import { InteractiveMap } from './InteractiveMap';
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000';
@@ -152,12 +151,71 @@ export const DriverDashboard: React.FC = () => {
     endDriverTrip,
     driverGpsCoords,
     setDriverGpsCoords,
+    gpsEnabled,
+    gpsAcquiring: isAcquiringGps,
+    gpsStatus,
+    gpsLastUpdatedAt: lastGpsUpdatedAt,
+    gpsFixReceived,
+    startDriverGps,
+    stopDriverGps,
     selectBusByNumber,
     jumpToBusOnMap,
     completedTripCount,
   } = useApp();
 
   const hi = language === 'hi';
+// Verified Driver assignment from the backend database.
+const [driverProfile, setDriverProfile] = useState<{
+  uid: string;
+  companyId: string;
+  companyName: string;
+  assignedBusId: string;
+  busNumber: string;
+  route: string;
+  busType: string;
+  capacity: number | null;
+  status: string;
+} | null>(null);
+
+const [driverProfileLoading, setDriverProfileLoading] = useState(true);
+const [driverProfileError, setDriverProfileError] = useState('');
+
+useEffect(() => {
+  let cancelled = false;
+
+  const loadDriverProfile = async () => {
+    setDriverProfileLoading(true);
+    setDriverProfileError('');
+
+    try {
+      const result = await operatorApi<{
+        profile: NonNullable<typeof driverProfile>;
+      }>('/api/driver/profile');
+
+      if (!cancelled) {
+        setDriverProfile(result.profile);
+      }
+    } catch (error) {
+      if (!cancelled) {
+        setDriverProfileError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to load your assigned bus.'
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setDriverProfileLoading(false);
+      }
+    }
+  };
+
+  loadDriverProfile();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
   const [section, setSection] = useState<DriverSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -166,79 +224,36 @@ export const DriverDashboard: React.FC = () => {
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'warning' | 'error' } | null>(null);
 
-  // Company / Fleet Owner rosters from shared registry
-  const ownerRosters = useMemo(() => getCompanyOwnerRosters(), []);
+    // Company and bus are read-only values from the verified database profile.
+  const confirmedCompany = driverProfile?.companyName || '';
 
-  const [confirmedCompany, setConfirmedCompany] = useState<string>(() => {
-    if (account?.companyName) return account.companyName;
-    if (account) {
-      const saved = localStorage.getItem(`wmb-driver-company:${account.email}`);
-      if (saved) return saved;
-    }
-    return ownerRosters[0]?.companyName || 'Jharkhand Express Fleet';
-  });
-  const [draftCompany, setDraftCompany] = useState<string>(confirmedCompany);
+  const selectedDriverBus = driverProfile?.busNumber || '';
 
-  const selectedOwnerRoster = useMemo(
-    () =>
-      ownerRosters.find(
-        (o) => o.companyName.toLowerCase() === confirmedCompany.toLowerCase()
-      ) || ownerRosters[0],
-    [ownerRosters, confirmedCompany]
-  );
-
-  // Strictly ONLY buses belonging to the selected Company / Owner
   const ownerBuses = useMemo(
-    () => (selectedOwnerRoster ? selectedOwnerRoster.buses.filter((b) => b.isActive) : []),
-    [selectedOwnerRoster]
+    () =>
+      driverProfile
+        ? [
+            {
+              number: driverProfile.busNumber,
+              route: driverProfile.route,
+              busType: driverProfile.busType,
+              capacity: driverProfile.capacity,
+              isActive: true,
+            },
+          ]
+        : [],
+    [driverProfile]
   );
-
-  const [selectedDriverBus, setSelectedDriverBus] = useState<string>(() => {
-    if (driverTrip?.busNumber) return driverTrip.busNumber;
-    if (account) {
-      const saved = localStorage.getItem(`wmb-selected-bus:${account.email}`);
-      if (saved) return saved;
-    }
-    return ownerBuses[0]?.number || 'JH01PA7421';
-  });
-
-  // Ensure selectedDriverBus always belongs to the selected owner when no trip is running
-  useEffect(() => {
-    if (driverTrip) return;
-    if (ownerBuses.length === 0) {
-      setSelectedDriverBus('');
-      return;
-    }
-    const belongs = ownerBuses.some(
-      (b) => b.number.replace(/-/g, '').toUpperCase() === selectedDriverBus.replace(/-/g, '').toUpperCase()
-    );
-    if (!belongs) {
-      setSelectedDriverBus(ownerBuses[0].number);
-    }
-  }, [ownerBuses, selectedDriverBus, driverTrip]);
 
 const [elapsedText, setElapsedText] = useState('00:00:00');
-const [lastGpsUpdatedAt, setLastGpsUpdatedAt] = useState<number | null>(null);
 
-const [gpsEnabled, setGpsEnabled] = useState(false);
-const [isAcquiringGps, setIsAcquiringGps] = useState(false);
-const [gpsStatus, setGpsStatus] = useState<string>(
-  hi ? 'GPS बंद है' : 'GPS off'
-);
-
-const watchIdRef = useRef<number | null>(null);
-const gpsFixReceivedRef = useRef(false);
-
-// Live trip tracking refs
-const tripActiveRef = useRef(false);
-const gpsUpdateInFlightRef = useRef(false);
-const lastGpsSentAtRef = useRef(0);
-
-  // Battery & Handover State
-  const [batteryLevel, setBatteryLevel] = useState<number>(85);
-  const [isCharging, setIsCharging] = useState<boolean>(false);
-  const [batterySource, setBatterySource] = useState<'device' | 'simulated'>('simulated');
-  const [handoverTriggered, setHandoverTriggered] = useState<boolean>(false);
+// Battery & Handover State
+// Battery & Handover State
+const [batteryLevel, setBatteryLevel] = useState<number>(85);
+const [batteryAvailable, setBatteryAvailable] = useState(false);
+const [isCharging, setIsCharging] = useState<boolean>(false);
+const [batterySource, setBatterySource] = useState<'device' | 'simulated' | 'unavailable'>('unavailable');
+const [handoverTriggered, setHandoverTriggered] = useState<boolean>(false);
   const [settings, setSettings] = useState<DriverSettingsState>(() => {
     if (account) {
       try {
@@ -249,37 +264,16 @@ const lastGpsSentAtRef = useRef(0);
       }
     }
     return {
-      conductorName: 'Sunil Mahto',
-      conductorPhone: '+91 98765 22110',
-      handoverThreshold: 15,
-      autoHandoverEnabled: true,
-      highAccuracyGps: true,
-    };
+  conductorName: '',
+  conductorPhone: '',
+  handoverThreshold: 15,
+  autoHandoverEnabled: true,
+  highAccuracyGps: true,
+  };
   });
 
   // Notifications
-  const [notifications, setNotifications] = useState<DriverNotification[]>([
-    {
-      id: 'drv-notif-1',
-      title: 'Low Battery Alert (if below 15%)',
-      titleHi: 'कम बैटरी चेतावनी (15% से कम होने पर)',
-      subtitle: 'Auto handover will be triggered',
-      subtitleHi: 'स्वचालित हैंडओवर सक्रिय हो जाएगा',
-      timeLabel: '10:00 AM',
-      severity: 'warning',
-      read: false,
-    },
-    {
-      id: 'drv-notif-2',
-      title: 'Trip Reminder',
-      titleHi: 'यात्रा अनुस्मारक',
-      subtitle: 'Maintain scheduled corridor timing and stop checkpoints.',
-      subtitleHi: 'निर्धारित मार्ग समय और स्टॉप चेकपॉइंट बनाए रखें।',
-      timeLabel: '09:45 AM',
-      severity: 'info',
-      read: false,
-    },
-  ]);
+  const [notifications, setNotifications] = useState<DriverNotification[]>([]);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
 
   // Support message form
@@ -312,12 +306,13 @@ const lastGpsSentAtRef = useRef(0);
       addEventListener: (ev: string, fn: () => void) => void;
       removeEventListener: (ev: string, fn: () => void) => void;
     } | null = null;
-    const syncBattery = () => {
-      if (!batteryObj) return;
-      setBatteryLevel(Math.round(batteryObj.level * 100));
-      setIsCharging(Boolean(batteryObj.charging));
-      setBatterySource('device');
-    };
+   const syncBattery = () => {
+  if (!batteryObj) return;
+  setBatteryLevel(Math.round(batteryObj.level * 100));
+  setIsCharging(Boolean(batteryObj.charging));
+  setBatterySource('device');
+  setBatteryAvailable(true);
+};
     const nav = navigator as Navigator & {
       getBattery?: () => Promise<typeof batteryObj>;
     };
@@ -332,8 +327,9 @@ const lastGpsSentAtRef = useRef(0);
           bat.addEventListener('chargingchange', syncBattery);
         })
         .catch(() => {
-          // keep fallback 85%
-        });
+  setBatteryAvailable(false);
+  setBatterySource('unavailable');
+});
     }
     return () => {
       if (batteryObj) {
@@ -344,22 +340,17 @@ const lastGpsSentAtRef = useRef(0);
   }, []);
 
   // Cleanup geolocation on unmount
-  useEffect(() => {
-    return () => {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
-    };
-  }, []);
+
 
   // Automatic Handover trigger when battery falls below threshold
   useEffect(() => {
-    if (
-      settings.autoHandoverEnabled &&
-      !isCharging &&
-      batteryLevel < settings.handoverThreshold &&
-      !handoverTriggered
-    ) {
+   if (
+  batteryAvailable &&
+  settings.autoHandoverEnabled &&
+  !isCharging &&
+  batteryLevel < settings.handoverThreshold &&
+  !handoverTriggered
+) {
       setHandoverTriggered(true);
       setNotifications((prev) => [
         {
@@ -381,7 +372,7 @@ const lastGpsSentAtRef = useRef(0);
         tone: 'warning',
       });
     }
-  }, [batteryLevel, isCharging, settings.autoHandoverEnabled, settings.handoverThreshold, settings.conductorName, handoverTriggered, hi]);
+ }, [batteryAvailable, batteryLevel, isCharging, settings.autoHandoverEnabled, settings.handoverThreshold, settings.conductorName, handoverTriggered, hi]);
 
   const showToast = (text: string, tone: 'success' | 'warning' | 'error' = 'success') => {
     setToast({ text, tone });
@@ -390,40 +381,18 @@ const lastGpsSentAtRef = useRef(0);
     }, 3500);
   };
 
-  // Focus selected bus on embedded map
-  useEffect(() => {
-    const activeNum = driverTrip?.busNumber || selectedDriverBus;
-    if (activeNum) {
-      selectBusByNumber(activeNum);
-    }
-  }, [driverTrip?.busNumber, selectedDriverBus]);
+  // Use only the authenticated Driver's database-verified assignment.
+const activeBusNumber =
+  driverTrip?.busNumber || driverProfile?.busNumber || '';
 
-  const activeBusNumber = driverTrip?.busNumber || selectedDriverBus;
-  const matchedSimBus = useMemo(
-    () => buses.find((b) => b.number === activeBusNumber) || buses[0] || null,
-    [buses, activeBusNumber]
-  );
-  const matchedRoute = useMemo(
-    () => (matchedSimBus ? routes.find((r) => r.id === matchedSimBus.routeId) || null : null),
-    [routes, matchedSimBus]
-  );
+const routeDisplayLabel = driverProfile?.route || 'Route not assigned';
 
-  // Route display parts (e.g. Ranchi -> Tata)
-  const routeStopsList = useMemo(() => {
-    if (!matchedRoute) return [];
-    return matchedRoute.stopIds
-      .map((id) => stops.find((s) => s.id === id))
-      .filter((s): s is NonNullable<typeof s> => Boolean(s));
-  }, [matchedRoute, stops]);
-
-  const routeOriginLabel = routeStopsList[0]?.name || 'Ranchi';
-  const routeDestLabel = routeStopsList[routeStopsList.length - 1]?.name || 'Tata (Jamshedpur)';
-  const routeViaLabel =
-    routeStopsList.length > 2
-      ? `(Via ${routeStopsList[1]?.name})`
-      : matchedRoute?.code
-        ? `(${matchedRoute.code})`
-        : '(Express Corridor)';
+// Focus the assigned bus on the embedded map when available.
+useEffect(() => {
+  if (activeBusNumber) {
+    selectBusByNumber(activeBusNumber);
+  }
+}, [activeBusNumber, selectBusByNumber]);
 
   // Driver trip history from localStorage
   const tripHistory = useMemo(() => {
@@ -438,175 +407,33 @@ const lastGpsSentAtRef = useRef(0);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const sendDriverGpsUpdate = async (
-  lat: number,
-  lng: number,
-  speed: number | null = null,
-  heading: number | null = null,
-  force = false
-) => {
-  if (!tripActiveRef.current || gpsUpdateInFlightRef.current) {
-    return;
-  }
-
-  // Send at most one update every 3 seconds.
-  if (!force && Date.now() - lastGpsSentAtRef.current < 3000) {
-    return;
-  }
-
-  gpsUpdateInFlightRef.current = true;
-  lastGpsSentAtRef.current = Date.now();
-
-  try {
-    await operatorApi('/api/driver/trips/location', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        lat,
-        lng,
-        speed,
-        heading,
-      }),
-    });
-  } catch (error) {
-    showToast(
-      error instanceof Error
-        ? error.message
-        : 'Unable to update live GPS location.',
-      'warning'
-    );
-  } finally {
-    gpsUpdateInFlightRef.current = false;
-  }
-};
-const toggleDriverGps = () => {
-  // Turn GPS off, unless a trip is active.
-  if (gpsEnabled || watchIdRef.current !== null) {
-    if (driverTrip) {
-      showToast('GPS stays active while trip is running.', 'warning');
+  const toggleDriverGps = () => {
+    if (isAcquiringGps) {
+      showToast('GPS location is still being acquired.', 'warning');
       return;
     }
 
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-    }
-
-    watchIdRef.current = null;
-    gpsFixReceivedRef.current = false;
-
-    setGpsEnabled(false);
-    setIsAcquiringGps(false);
-    setDriverGpsCoords(null);
-    setLastGpsUpdatedAt(null);
-    setGpsStatus('GPS turned off');
-
-    showToast('GPS turned off.');
-    return;
-  }
-
-  // Never use simulated coordinates as genuine GPS.
-  if (!navigator.geolocation) {
-    gpsFixReceivedRef.current = false;
-    setGpsEnabled(false);
-    setIsAcquiringGps(false);
-    setDriverGpsCoords(null);
-    setLastGpsUpdatedAt(null);
-    setGpsStatus('Geolocation is not supported by this browser.');
-
-    showToast('Your browser does not support GPS location.', 'error');
-    return;
-  }
-
-  gpsFixReceivedRef.current = false;
-  setGpsEnabled(false);
-  setIsAcquiringGps(true);
-  setDriverGpsCoords(null);
-  setLastGpsUpdatedAt(null);
-  setGpsStatus('Acquiring genuine GPS location...');
-
-  const watchId = navigator.geolocation.watchPosition(
-    (pos) => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
-
-      // Confirm that an actual browser GPS position was received.
-      gpsFixReceivedRef.current = true;
-
-      setDriverGpsCoords({ lat, lng });
-      setLastGpsUpdatedAt(Date.now());
-      setGpsEnabled(true);
-      setIsAcquiringGps(false);
-      setGpsStatus(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-      void sendDriverGpsUpdate(
-  lat,
-  lng,
-  pos.coords.speed,
-  pos.coords.heading
-);
-    },
-    (error) => {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
+    if (gpsEnabled) {
+      if (driverTrip) {
+        showToast('GPS stays active while trip is running.', 'warning');
+        return;
       }
 
-      watchIdRef.current = null;
-      gpsFixReceivedRef.current = false;
-
-      setGpsEnabled(false);
-      setIsAcquiringGps(false);
-      setDriverGpsCoords(null);
-      setLastGpsUpdatedAt(null);
-
-      setGpsStatus(
-        error.code === error.PERMISSION_DENIED
-          ? 'Location permission denied'
-          : 'Unable to obtain GPS location'
-      );
-
-      showToast(
-        'Genuine GPS unavailable. Please allow location access and try again.',
-        'warning'
-      );
-    },
-    {
-      enableHighAccuracy: settings.highAccuracyGps,
-      maximumAge: 0,
-      timeout: 15000,
+      stopDriverGps();
+      showToast('GPS turned off.');
+      return;
     }
-  );
 
-  watchIdRef.current = watchId;
-  showToast('Requesting genuine GPS location...');
-};
-
-  const handleSubmitCompanyOwner = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draftCompany) return;
-    setConfirmedCompany(draftCompany);
-    const nextRoster = ownerRosters.find(
-      (o) => o.companyName.toLowerCase() === draftCompany.toLowerCase()
-    );
-    const nextBuses = nextRoster ? nextRoster.buses.filter((b) => b.isActive) : [];
-    if (!driverTrip && nextBuses.length > 0) {
-      setSelectedDriverBus(nextBuses[0].number);
-      if (account) {
-        localStorage.setItem(`wmb-selected-bus:${account.email}`, nextBuses[0].number);
-      }
-    }
-    if (account) {
-      localStorage.setItem(`wmb-driver-company:${account.email}`, draftCompany);
-      setAccount({ ...account, companyName: draftCompany });
-    }
-    showToast(
-      hi
-        ? `${draftCompany} सहेजा गया। केवल इस मालिक की ${nextBuses.length} बसें दिखाई जा रही हैं।`
-        : `Submitted ${draftCompany}. Showing only ${nextBuses.length} bus(es) from this owner.`
-    );
+    startDriverGps(settings.highAccuracyGps);
+    showToast('Requesting genuine GPS location...');
   };
+
+  
 
   const handleStartTrip = async () => {
   if (
     !gpsEnabled ||
-    !gpsFixReceivedRef.current ||
+    !gpsFixReceived ||
     !driverGpsCoords ||
     !lastGpsUpdatedAt
   ) {
@@ -622,8 +449,7 @@ const toggleDriverGps = () => {
   const gpsAge = Date.now() - lastGpsUpdatedAt;
 
   if (gpsAge < 0 || gpsAge > 15000) {
-    setGpsEnabled(false);
-    setGpsStatus(hi ? 'GPS लोकेशन पुरानी है' : 'GPS location is stale');
+    
 
     showToast(
       hi
@@ -652,26 +478,15 @@ const toggleDriverGps = () => {
 
     const tripBusNumber = result.busNumber || selectedDriverBus;
 
-    tripActiveRef.current = true;
-    lastGpsSentAtRef.current = 0;
-
-    startDriverTrip(tripBusNumber);
-
-    await sendDriverGpsUpdate(
-      driverGpsCoords.lat,
-      driverGpsCoords.lng,
-      null,
-      null,
-      true
-    );
+        startDriverTrip(tripBusNumber);
 
     setNotifications((prev) => [
       {
         id: `trip-start-${Date.now()}`,
         title: `Trip Started · ${tripBusNumber}`,
         titleHi: `यात्रा शुरू · ${tripBusNumber}`,
-        subtitle: `${confirmedCompany} · ${routeOriginLabel} → ${routeDestLabel}`,
-        subtitleHi: `${confirmedCompany} · ${routeOriginLabel} → ${routeDestLabel}`,
+        subtitle: `${confirmedCompany} · ${routeDisplayLabel}`,
+        subtitleHi: `${confirmedCompany} · ${routeDisplayLabel}`,
         timeLabel: formatClock(Date.now()),
         severity: 'success',
         read: false,
@@ -685,7 +500,6 @@ const toggleDriverGps = () => {
         : `Trip started on ${tripBusNumber}.`
     );
   } catch (error) {
-    tripActiveRef.current = false;
 
     showToast(
       error instanceof Error
@@ -702,23 +516,8 @@ const handleEndTrip = async () => {
       method: 'POST',
     });
 
-    tripActiveRef.current = false;
-    lastGpsSentAtRef.current = 0;
-
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-    }
-
-    watchIdRef.current = null;
-    gpsFixReceivedRef.current = false;
-
+    // AppContext handles GPS cleanup and trip state.
     endDriverTrip();
-
-    setGpsEnabled(false);
-    setIsAcquiringGps(false);
-    setDriverGpsCoords(null);
-    setLastGpsUpdatedAt(null);
-    setGpsStatus(hi ? 'GPS बंद है' : 'GPS off');
 
     showToast(
       hi
@@ -783,7 +582,8 @@ const handleEndTrip = async () => {
     { id: 'support', label: 'Help & Support', labelHi: 'सहायता', icon: <Headphones className="w-4 h-4" /> },
   ];
 
-  const isLowBattery = batteryLevel < settings.handoverThreshold && !isCharging;
+  const isLowBattery =
+  batteryAvailable && batteryLevel < settings.handoverThreshold && !isCharging;
   const lastUpdatedLabel = lastGpsUpdatedAt
     ? `${hi ? 'अंतिम अपडेट' : 'Last Updated'} ${formatClock(lastGpsUpdatedAt)}`
     : driverTrip
@@ -1072,12 +872,9 @@ const handleEndTrip = async () => {
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                       {hi ? 'मार्ग' : 'Route'}
                     </div>
-                    <div className="text-base font-bold text-[#092766] dark:text-white mt-0.5 truncate">
-                      {routeOriginLabel} → {routeDestLabel}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                      {routeViaLabel}
-                    </div>
+                <div className="text-base font-bold text-[#092766] dark:text-white mt-0.5 truncate">
+                {routeDisplayLabel}
+                </div>
                   </div>
                 </div>
 
@@ -1154,53 +951,30 @@ const handleEndTrip = async () => {
                     )}
                   </div>
 
-                  {/* Selected Owner & Strictly Filtered Bus Selector */}
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-300">
-                        {hi ? 'चयनित कंपनी / मालिक' : 'Selected Company / Owner'}
-                      </span>
-                      <div className="h-9 px-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white flex items-center justify-between gap-2">
-                        <span className="truncate font-semibold">{confirmedCompany}</span>
-                        <button
-                          type="button"
-                          onClick={() => setSection('profile')}
-                          className="text-[11px] font-bold text-[#79aaff] hover:underline shrink-0"
-                        >
-                          {hi ? 'बदलें' : 'Change'}
-                        </button>
-                      </div>
-                    </div>
+                  {/* Verified Company and Assigned Bus - Read Only */}
+<div className="grid sm:grid-cols-2 gap-3">
+  <div className="space-y-1">
+    <span className="text-[11px] font-semibold text-slate-300">
+      Company
+    </span>
+    <div className="h-9 px-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white flex items-center">
+      <span className="truncate font-semibold">
+        {confirmedCompany || 'Not assigned'}
+      </span>
+    </div>
+  </div>
 
-                    <label className="block space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-300">
-                        {hi ? 'मालिक की बस चुनें' : 'Select Owner Bus'} ({ownerBuses.length})
-                      </span>
-                      <select
-                        disabled={Boolean(driverTrip)}
-                        value={selectedDriverBus}
-                        onChange={(e) => {
-                          setSelectedDriverBus(e.target.value);
-                          if (account) {
-                            localStorage.setItem(`wmb-selected-bus:${account.email}`, e.target.value);
-                          }
-                        }}
-                        className="w-full h-9 px-2.5 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tabular text-white focus:outline-none focus:border-[#79aaff] disabled:opacity-60"
-                      >
-                        {ownerBuses.length === 0 ? (
-                          <option value="" className="text-slate-900">
-                            {hi ? 'कोई बस उपलब्ध नहीं' : 'No buses for this owner'}
-                          </option>
-                        ) : (
-                          ownerBuses.map((b) => (
-                            <option key={b.number} value={b.number} className="text-slate-900">
-                              {b.number} · {b.route}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </label>
-                  </div>
+  <div className="space-y-1">
+    <span className="text-[11px] font-semibold text-slate-300">
+      Assigned Bus
+    </span>
+    <div className="h-9 px-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white flex items-center">
+      <span className="truncate font-mono-tabular font-semibold">
+        {selectedDriverBus || 'Not assigned'}
+      </span>
+    </div>
+  </div>
+</div>
 
                   {/* 3-Step Visual Progress Stepper */}
                   <div className="relative py-2">
@@ -1367,62 +1141,76 @@ const handleEndTrip = async () => {
                       </h3>
                     </div>
                     <span className="text-[11px] text-slate-400">
-                      {batterySource === 'device' ? (hi ? 'डिवाइस' : 'Device') : hi ? 'सिस्टम' : 'Monitor'}
+                      {batterySource === 'device'
+                        ? (hi ? 'डिवाइस' : 'Device')
+                        : batterySource === 'simulated'
+                        ? (hi ? 'टेस्ट' : 'Test')
+                        : (hi ? 'अनुपलब्ध' : 'Unavailable')}
                     </span>
                   </div>
 
                   <div className="space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-7 rounded-lg border-2 border-emerald-600 p-0.5 flex items-center">
-                        <div
-                          className={`h-full rounded-sm transition-all ${
-                            isLowBattery ? 'bg-rose-500' : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${Math.max(8, batteryLevel)}%` }}
-                        />
-                      </div>
-                      <span className="text-3xl font-bold font-mono-tabular text-[#092766] dark:text-white">
-                        {batteryLevel}%
-                      </span>
-                    </div>
+  <div className="flex items-center gap-3">
+    <div className="w-12 h-7 rounded-lg border-2 border-emerald-600 p-0.5 flex items-center">
+      <div
+        className={`h-full rounded-sm transition-all ${
+          isLowBattery ? 'bg-rose-500' : 'bg-emerald-500'
+        }`}
+        style={{
+          width: batteryAvailable ? `${Math.max(8, batteryLevel)}%` : '0%',
+        }}
+      />
+    </div>
 
-                    <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          isLowBattery
-                            ? 'bg-rose-500'
-                            : batteryLevel < 35
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${batteryLevel}%` }}
-                      />
-                    </div>
-                  </div>
+    <span className="text-3xl font-bold font-mono-tabular text-[#092766] dark:text-white">
+      {batteryAvailable ? `${batteryLevel}%` : '--'}
+    </span>
+  </div>
 
-                  <div
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-                      isLowBattery
-                        ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
-                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {isLowBattery ? (
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>
-                      {isLowBattery
-                        ? hi
-                          ? 'कम बैटरी! ऑटो हैंडओवर सक्रिय'
-                          : 'Low battery! Auto handover active'
-                        : hi
-                          ? 'बैटरी पर्याप्त है'
-                          : 'Battery is sufficient'}
-                    </span>
-                  </div>
-                </div>
+  <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+    <div
+      className={`h-full rounded-full transition-all ${
+        isLowBattery
+          ? 'bg-rose-500'
+          : batteryLevel < 35
+            ? 'bg-amber-500'
+            : 'bg-emerald-500'
+      }`}
+      style={{ width: batteryAvailable ? `${batteryLevel}%` : '0%' }}
+    />
+  </div>
+
+  <div
+    className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+      !batteryAvailable
+        ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+        : isLowBattery
+          ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+          : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+    }`}
+  >
+    {!batteryAvailable || isLowBattery ? (
+      <AlertTriangle className="w-4 h-4 shrink-0" />
+    ) : (
+      <CheckCircle2 className="w-4 h-4 shrink-0" />
+    )}
+
+    <span>
+      {!batteryAvailable
+        ? hi
+          ? 'बैटरी रीडिंग उपलब्ध नहीं है'
+          : 'Battery reading unavailable'
+        : isLowBattery
+          ? hi
+            ? 'कम बैटरी! ऑटो हैंडओवर सक्रिय'
+            : 'Low battery! Auto handover active'
+          : hi
+            ? 'बैटरी पर्याप्त है'
+            : 'Battery is sufficient'}
+    </span>
+  </div>
+</div>
+</div>
 
                 {/* Automatic Handover */}
                 <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between space-y-4">
@@ -1594,30 +1382,16 @@ const handleEndTrip = async () => {
                     </span>
                   </div>
                   <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {hi ? 'मालिक की बस चुनें' : 'Select Owner Bus'} ({ownerBuses.length})
-                    </span>
-                    <select
-                      disabled={Boolean(driverTrip)}
-                      value={selectedDriverBus}
-                      onChange={(e) => {
-                        setSelectedDriverBus(e.target.value);
-                        if (account) {
-                          localStorage.setItem(`wmb-selected-bus:${account.email}`, e.target.value);
-                        }
-                      }}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono-tabular font-bold"
-                    >
-                      {ownerBuses.map((b) => (
-                        <option key={b.number} value={b.number}>
-                          {b.number} · {b.route}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex justify-between items-center gap-3">
+  <span className="text-slate-500">Assigned Bus</span>
+  <span className="font-mono-tabular font-bold text-[#092766] dark:text-white">
+    {selectedDriverBus || 'Not assigned'}
+  </span>
+</div>
                   </label>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Corridor</span>
-                    <span className="font-semibold">{routeOriginLabel} → {routeDestLabel}</span>
+                    <span className="font-semibold">{routeDisplayLabel}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">GPS Signal</span>
@@ -1673,30 +1447,8 @@ const handleEndTrip = async () => {
                     <span>{hi ? 'यात्रा समाप्त करें' : 'End Trip'}</span>
                   </button>
                 </div>
+                </div>
 
-                {routeStopsList.length > 0 && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                    <div className="text-xs font-bold text-[#092766] dark:text-white">
-                      {hi ? 'मार्ग के स्टॉप' : 'Corridor Stops'}
-                    </div>
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                      {routeStopsList.map((st, idx) => (
-                        <div key={st.id} className="flex items-center gap-2.5 text-xs">
-                          <span className="w-5 h-5 rounded-full bg-blue-50 dark:bg-slate-800 text-[#1769df] dark:text-[#79aaff] font-mono-tabular font-bold text-[10px] flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {hi ? st.nameHi : st.name}
-                          </span>
-                          <span className="text-[11px] text-slate-400 truncate">
-                            · {hi ? st.landmarkHi : st.landmark}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
 
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden min-h-[340px] sm:min-h-[440px] lg:min-h-[500px]">
                 <InteractiveMap />
@@ -1721,99 +1473,86 @@ const handleEndTrip = async () => {
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Registration</div>
-                    <div className="font-mono-tabular font-bold text-base text-[#092766] dark:text-white mt-0.5">
-                      {activeBusNumber}
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Service Name</div>
-                    <div className="font-bold text-sm text-[#092766] dark:text-white mt-0.5">
-                      {matchedSimBus ? (hi ? matchedSimBus.busNameHi : matchedSimBus.busName) : 'Express Service'}
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Route</div>
-                    <div className="font-semibold mt-0.5">
-                      {routeOriginLabel} → {routeDestLabel}
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Cruise Speed</div>
-                    <div className="font-mono-tabular font-bold mt-0.5">
-                      {matchedSimBus?.speedKmh || 44} km/h
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Schedule Window</div>
-                    <div className="font-mono-tabular font-semibold mt-0.5">
-                      {matchedRoute ? `${matchedRoute.firstBus} – ${matchedRoute.lastBus}` : '05:30 – 21:30'}
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <div className="text-slate-500">Occupancy</div>
-                    <div className="font-semibold mt-0.5">{matchedSimBus?.occupancy || 'Seats Available'}</div>
-                  </div>
-                </div>
-              </div>
+  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+    <div className="text-slate-500">Registration</div>
+    <div className="font-mono-tabular font-bold text-base text-[#092766] dark:text-white mt-0.5">
+      {driverProfile?.busNumber || 'Not assigned'}
+    </div>
+  </div>
+
+  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+    <div className="text-slate-500">Bus Type</div>
+    <div className="font-bold text-sm text-[#092766] dark:text-white mt-0.5">
+      {driverProfile?.busType || 'Not available'}
+    </div>
+  </div>
+
+  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+    <div className="text-slate-500">Route</div>
+    <div className="font-semibold mt-0.5">
+      {driverProfile?.route || 'Not assigned'}
+    </div>
+  </div>
+
+  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+    <div className="text-slate-500">Capacity</div>
+    <div className="font-semibold mt-0.5">
+      {driverProfile?.capacity != null
+        ? `${driverProfile.capacity} seats`
+        : 'Not available'}
+    </div>
+  </div>
+
+  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+    <div className="text-slate-500">Status</div>
+    <div className="font-semibold mt-0.5">
+      {driverProfile?.status || 'Not available'}
+    </div>
+  </div>
+</div>
+</div>
 
               <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-bold text-[#092766] dark:text-white">
-                    {hi ? `${confirmedCompany} की बसें` : `${confirmedCompany} Buses Only`}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setSection('profile')}
-                    className="text-xs font-semibold text-[#1769df] dark:text-[#79aaff] hover:underline"
-                  >
-                    {hi ? 'मालिक बदलें →' : 'Change Owner →'}
-                  </button>
-                </div>
-                <div className="space-y-2 max-h-80 overflow-y-auto">
-                  {ownerBuses.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-500 text-center">
-                      {hi ? 'चयनित मालिक के लिए कोई सक्रिय बस नहीं मिली।' : 'No active buses registered for this owner.'}
-                    </div>
-                  ) : (
-                    ownerBuses.map((b) => {
-                      const selected = b.number === activeBusNumber;
-                      return (
-                        <button
-                          key={b.number}
-                          type="button"
-                          disabled={Boolean(driverTrip)}
-                          onClick={() => {
-                            setSelectedDriverBus(b.number);
-                            if (account) {
-                              localStorage.setItem(`wmb-selected-bus:${account.email}`, b.number);
-                            }
-                          }}
-                          className={`w-full p-3 rounded-xl border text-left flex items-center justify-between text-xs transition-colors ${
-                            selected
-                              ? 'border-[#1769df] bg-blue-50/70 dark:bg-slate-800'
-                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                          } disabled:opacity-65`}
-                        >
-                          <div>
-                            <span className="font-mono-tabular font-bold text-[#092766] dark:text-white mr-2">
-                              {b.number}
-                            </span>
-                            <span className="text-slate-600 dark:text-slate-300">
-                              {b.route}
-                            </span>
-                          </div>
-                          <span className="font-semibold text-[#1769df] dark:text-[#79aaff]">
-                            {selected ? (hi ? 'चयनित' : 'Selected') : hi ? 'चुनें' : 'Select'}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </div>
+  <h3 className="text-lg font-bold text-[#092766] dark:text-white">
+    My Assigned Bus
+  </h3>
+  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+    Database Verified
+  </span>
+</div>
+
+<div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+  {driverProfileLoading ? (
+    <p className="text-xs text-slate-500">Loading assigned bus...</p>
+  ) : driverProfileError ? (
+    <p className="text-xs text-red-500">{driverProfileError}</p>
+  ) : driverProfile ? (
+    <div className="space-y-2">
+      <div className="font-mono-tabular font-bold text-lg text-[#092766] dark:text-white">
+        {driverProfile.busNumber}
+      </div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">
+        {driverProfile.companyName}
+      </div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">
+        Route: {driverProfile.route || 'Not specified'}
+      </div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">
+        Bus Type: {driverProfile.busType || 'Not specified'}
+      </div>
+      <div className="text-xs text-slate-600 dark:text-slate-300">
+        Status: {driverProfile.status || 'Not specified'}
+      </div>
+    </div>
+  ) : (
+    <p className="text-xs text-slate-500">
+      No verified bus assignment available.
+    </p>
+  )}
+</div>
+</div>
+ </div>
           )}
 
           {/* ==================== 4. NOTIFICATIONS ==================== */}
@@ -1945,124 +1684,85 @@ const handleEndTrip = async () => {
                   </div>
                 </div>
 
-                {/* Right: Select Company Name / Owner Name + Submit + Owner Buses Only */}
+                                {/* Right: Database-verified Driver Assignment */}
                 <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1769df] dark:text-[#79aaff]">
                       <Building2 className="w-4 h-4" />
-                      <span>{hi ? 'कंपनी / बस मालिक चयन' : 'Company & Fleet Owner Selection'}</span>
+                      <span>Verified Company Assignment</span>
                     </div>
                     <h3 className="text-lg font-bold text-[#092766] dark:text-white mt-1">
-                      {hi ? 'कंपनी का नाम या बस मालिक चुनें' : 'Select Company Name or Owner Name'}
+                      My Assigned Vehicle
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {hi
-                        ? 'सबमिट करने के बाद नीचे और डैशबोर्ड में केवल उसी मालिक की बसें दिखाई देंगी।'
-                        : 'After submitting an owner, only buses registered under that owner are displayed for your trip.'}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Your company and bus assignment are verified by the server.
                     </p>
                   </div>
 
-                  <form onSubmit={handleSubmitCompanyOwner} className="flex flex-col sm:flex-row gap-3">
-                    <select
-                      disabled={Boolean(driverTrip)}
-                      value={draftCompany}
-                      onChange={(e) => setDraftCompany(e.target.value)}
-                      className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#1769df] disabled:opacity-60"
-                    >
-                      {ownerRosters.map((opt) => (
-                        <option key={opt.companyName} value={opt.companyName}>
-                          {opt.companyName} ({hi ? 'मालिक:' : 'Owner:'} {opt.ownerName})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={Boolean(driverTrip)}
-                      className="h-11 px-6 rounded-xl bg-[#1769df] hover:bg-[#1154b8] disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white text-sm font-bold transition-colors shrink-0"
-                    >
-                      {hi ? 'सबमिट करें' : 'Submit'}
-                    </button>
-                  </form>
-
-                  {/* Buses belonging ONLY to confirmedCompany */}
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-bold text-[#092766] dark:text-white">
-                        {hi
-                          ? `${confirmedCompany} की बसें (${ownerBuses.length})`
-                          : `Buses Owned by ${confirmedCompany} (${ownerBuses.length})`}
+                  {driverProfileLoading ? (
+                    <p className="text-sm text-slate-500">Loading assignment...</p>
+                  ) : driverProfileError ? (
+                    <p className="text-sm text-red-500">{driverProfileError}</p>
+                  ) : !driverProfile ? (
+                    <p className="text-sm text-slate-500">No verified bus assignment available.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                        <div className="text-xs text-slate-500">Company</div>
+                        <div className="font-bold text-[#092766] dark:text-white mt-1">
+                          {driverProfile.companyName}
+                        </div>
                       </div>
+
+                      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                        <div className="text-xs text-slate-500">Assigned Bus</div>
+                        <div className="font-mono-tabular font-bold text-lg text-[#092766] dark:text-white mt-1">
+                          {driverProfile.busNumber}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <div className="text-xs text-slate-500">Route</div>
+                          <div className="text-sm font-semibold dark:text-white mt-1">
+                            {driverProfile.route || 'Not specified'}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <div className="text-xs text-slate-500">Bus Type</div>
+                          <div className="text-sm font-semibold dark:text-white mt-1">
+                            {driverProfile.busType || 'Not specified'}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <div className="text-xs text-slate-500">Capacity</div>
+                          <div className="text-sm font-semibold dark:text-white mt-1">
+                            {driverProfile.capacity ?? 'Not specified'}
+                            {driverProfile.capacity ? ' Seats' : ''}
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                          <div className="text-xs text-slate-500">Bus Status</div>
+                          <div className="text-sm font-semibold dark:text-white mt-1">
+                            {driverProfile.status || 'Not specified'}
+                          </div>
+                        </div>
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => setSection('trip-control')}
-                        className="text-xs font-semibold text-[#1769df] dark:text-[#79aaff] hover:underline"
+                        className="w-full h-11 rounded-xl bg-[#1769df] hover:bg-[#1154b8] text-white text-sm font-bold"
                       >
-                        {hi ? 'GPS और यात्रा नियंत्रण पर जाएँ →' : 'Enable GPS & Start Trip →'}
+                        Enable GPS & Start Trip
                       </button>
                     </div>
-
-                    {ownerBuses.length === 0 ? (
-                      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 text-center">
-                        {hi
-                          ? 'इस मालिक के पास अभी कोई सक्रिय बस नहीं है।'
-                          : 'No active buses registered under this owner yet.'}
-                      </div>
-                    ) : (
-                      <div className="grid sm:grid-cols-2 gap-3">
-                        {ownerBuses.map((b) => {
-                          const isSelected =
-                            b.number.replace(/-/g, '').toUpperCase() ===
-                            selectedDriverBus.replace(/-/g, '').toUpperCase();
-                          return (
-                            <button
-                              key={b.number}
-                              type="button"
-                              disabled={Boolean(driverTrip)}
-                              onClick={() => {
-                                setSelectedDriverBus(b.number);
-                                if (account) {
-                                  localStorage.setItem(`wmb-selected-bus:${account.email}`, b.number);
-                                }
-                                showToast(
-                                  hi
-                                    ? `बस ${b.number} चुनी गई। अब GPS चालू करके यात्रा शुरू करें।`
-                                    : `Selected ${b.number}. Enable GPS to start your trip.`
-                                );
-                              }}
-                              className={`p-3.5 rounded-xl border text-left space-y-1 transition-colors ${
-                                isSelected
-                                  ? 'border-[#1769df] bg-blue-50/70 dark:bg-slate-800'
-                                  : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                              } disabled:opacity-65`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-mono-tabular font-bold text-sm text-[#092766] dark:text-white">
-                                  {b.number}
-                                </span>
-                                <span
-                                  className={`text-[11px] font-bold ${
-                                    isSelected
-                                      ? 'text-[#1769df] dark:text-[#79aaff]'
-                                      : 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  {isSelected ? (hi ? 'चयनित' : 'Selected') : hi ? 'चुनें' : 'Select Bus'}
-                                </span>
-                              </div>
-                              <div className="text-xs text-slate-600 dark:text-slate-300">
-                                {b.route}
-                              </div>
-                              <div className="text-[11px] text-slate-400">
-                                {b.busType || 'Coach'} · {b.capacity} Seats
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              </div>
+                </div>
 
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
                 <div className="px-5 py-3.5 bg-[#0f2544] text-white text-sm font-bold">
@@ -2170,6 +1870,7 @@ const handleEndTrip = async () => {
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       setBatterySource('simulated');
+                      setBatteryAvailable(true);
                       setBatteryLevel(val);
                       if (val >= settings.handoverThreshold) {
                         setHandoverTriggered(false);
